@@ -1,35 +1,45 @@
 ---
 source: src/components/game/GameView.vue
-source_hash: 507f1094e9d00e05a2f422a1d436caf5dc8805db66de9a7cd39af46b3fb1d274
+source_hash: aee3f089e20f341222092e5bd59b50fdeabde43293f8fc39427555598f70e42d
 doc_class: generated-reference
-generated_by: anthropic/claude-opus-4-8
+generated_by: anthropic/claude-sonnet-5
 ---
 
-# GameView.vue
+# GameView.vue — Main 3D Habitat Scene Component
 
 `src/components/game/GameView.vue`
 
-> The primary 3D game view component for the guinea pig simulator. It renders the Three.js canvas, orchestrates the 3D scene (guinea pig models, habitat items, environment, clouds), and wires together the many overlay UI menus/dialogs and interaction handlers (player→guinea-pig interactions, guinea-pig→guinea-pig social actions, container/water/chew/item management, habitat care, placement mode, and take-control mode).
+> GameView is the central gameplay screen that renders the 3D guinea pig habitat (Three.js scene), hosts all interaction UI overlays (menus, dialogs, FAB cluster), and orchestrates the many composables that drive guinea pig behavior, movement, items, physics, and player interactions.
 
-## Rendering
-The template mounts a `<canvas>` (with `data-tutorial="cage"`) inside `.game-view__canvas-wrapper`, optionally topped by `SimTopBar` (gated by the `chrome` prop). It overlays a `ParchmentBanner` for targeting/placement instructions, many popover/menu components (`GuineaPigInfoMenu`, `ContainerContentsMenu`, `InventoryItemMenu`, `ChewPopover3D`, `ItemPopover3D`, `WaterBottleMenu`, `ChatBubble3D`), several dialogs (`CleanCageDialog`, `HayManagementDialog`, `ActionResultDialog`, `FoodSelectionDialog`), and a bottom `FabCluster`.
+## Structure
+A canvas-based Three.js scene is initialized via `use3DScene`, `use3DCamera`, `use3DSync`, `use3DItems`, `use3DPoop`, with an internal `animate()` requestAnimationFrame loop updating camera, animations, physics, clouds, water bottles, selection/hover rings, chat bubbles, and contact shadows each frame.
 
-## 3D lifecycle
-`onMounted` initializes the renderer via `use3DScene`, sets up camera (`use3DCamera`), position sync (`use3DSync`), items+physics (`use3DItems`), poop (`use3DPoop`), the environment (floor/walls with a procedurally-drawn bedding `CanvasTexture`), clouds, selection/hover rings, and starts a `requestAnimationFrame` `animate()` loop. `onUnmounted` disposes everything.
+## Guinea pig lifecycle
+`initializeGuineaPigBehaviors()` watches `guineaPigStore.activeGuineaPigs`, initializing movement state and a `use3DBehavior` instance per guinea pig (stored in `behaviors` Map), wiring callbacks for drinking/sheltering/sleeping/grooming/playing/chewing/popcorn events that coordinate physics locking and 3D model pinning (toys to nose, chews to mouth). Removed guinea pigs are cleaned up from stores and maps.
 
-## Behavior orchestration
-`initializeGuineaPigBehaviors` watches `guineaPigStore.activeGuineaPigs` (immediate) to init/remove pigs in `movement3DStore` and create per-pig `use3DBehavior` controllers, wiring event callbacks (drinking→water bubbles, sheltering, sleeping, grooming, playing/headbutt, chewing, popcorn). Local `Map`s (`behaviors`, `playingState`, `chewingState`) track state; `animate()` reads them to drive `updateGuineaPigAnimation` and pin toy/chew meshes to the pig.
+## Interaction modes
+Several mutually-aware modes are tracked via refs: `pendingInteraction` (player→GP targeting like pet/hand-feed/show-toy), `pendingSocialAction` (GP→GP via `useSocialBehaviors`/`use3DSocialActions`), `placement` (item placement via `use3DPlacement`), and `containerFillMode` (drag food/hay into bowl/rack by click). `interactionInstruction` computed drives the `ParchmentBanner` and `cancelInteraction()` resets all modes.
 
-## Interaction flow
-`handleCanvasClick` raycasts against `worldGroup`, checking (in order) poop, food/hay containers, water bottles, chews, general removable items, physics items, then guinea pigs, then floor (control-mode movement). Pending modes (`pendingInteraction`, `pendingSocialAction`, `containerFillMode`, `placement`) route clicks to petting/hand-feed/effect interactions, GP-to-GP social behaviors, or item placement. `applyPlayerInteraction` runs a wellness-gated success roll, dispatches a `show-chat-bubble` DOM event, applies positive need/friendship effects, and logs. `handleFabAction` maps the 5 themed FAB plaques (pink/green/violet/orange/cyan) onto interaction/care/social handlers. Take-control mode (`handleTakeControl`/`releaseControl`) pauses a pig's behavior, attaches `use3DMovement`, and auto-releases after 30s with a countdown.
+## Canvas click routing
+`handleCanvasClick` raycasts into `worldGroup` and resolves click targets in priority order: placement → poop → container (bowl/hay rack) → water bottle → chew item → removable item (popover) → physics item → guinea pig (selection, targeting, or social action) → floor (control-mode movement) → deselect.
+
+## FAB cluster & control mode
+`fabConfigs` computed builds 5 themed plaques (food, play, care, socialize, encourage) dispatched via `handleFabAction`. `handleTakeControl`/`releaseControl` implement a 30s auto-release WASD/arrow-key control mode using `use3DMovement`, pausing the GP's autonomous behavior and recoloring the selection ring.
+
+## Player interaction effects
+`applyPlayerInteraction` rolls wellness-gated success via `attemptInteraction`, dispatches a `show-chat-bubble` custom event, applies positive need impacts and friendship gain via `guineaPigStore`, and logs via `loggingStore`.
+
+Many sub-menus/dialogs (container, inventory, chew/item popovers, water bottle, clean cage, hay management, action result, food selection) are driven entirely by dedicated composables (`use3DContainerMenu`, `use3DChewPopover`, `use3DItemPopover`, `use3DWaterBottle`, `use3DHabitatCare`) whose reactive state/handlers are bound directly in the template.
 
 ## Exports
 
-- **GameView** (component) — `<GameView :is-fullscreen="boolean" :chrome?="boolean" @toggle-fullscreen @toggle-pause="(silent?)" />`: Vue SFC (script setup). Props: `isFullscreen: boolean` (required), `chrome?: boolean` (default true, controls SimTopBar rendering). Emits: `toggle-fullscreen` (no payload) and `toggle-pause` (optional `silent?: boolean`). No exposed public methods; the component owns the entire 3D scene and interaction state internally.
+- **default (GameView)** (component) — `defineProps<{ isFullscreen: boolean; chrome?: boolean }>(), defineEmits<{ 'toggle-fullscreen': []; 'toggle-pause': [silent?: boolean] }>()`: Props: `isFullscreen` (controls fullscreen CSS class and Escape-key exit behavior), `chrome` (default true, toggles SimTopBar rendering). Emits: `toggle-fullscreen` (Escape key while fullscreen) and `toggle-pause` (Space key, passes shiftKey as silent flag). Renders the full 3D habitat canvas plus all overlay menus/dialogs/FAB cluster.
 
 ## Internal dependencies
 
 - `../../composables/use3DScene`
+- `../../composables/3d/rendering/renderQuality`
+- `../../composables/3d/rendering/contactShadows`
 - `../../composables/use3DCamera`
 - `../../composables/use3DSync`
 - `../../composables/use3DGuineaPig`
@@ -37,24 +47,9 @@ The template mounts a `<canvas>` (with `data-tutorial="cage"`) inside `.game-vie
 - `../../composables/use3DPoop`
 - `../../composables/3d/use3DBehavior`
 - `../../composables/3d/use3DMovement`
-- `../../composables/3d/use3DInteractions`
-- `../../composables/3d/use3DContainerMenu`
-- `../../composables/3d/use3DPlacement`
-- `../../composables/3d/use3DHabitatCare`
-- `../../composables/3d/use3DWaterBottle`
-- `../../composables/3d/use3DChatBubbles`
-- `../../composables/3d/use3DChewPopover`
-- `../../composables/3d/use3DItemPopover`
-- `../../composables/3d/use3DSocialActions`
-- `../../composables/3d/use3DPhysics`
 - `../../composables/3d-models/containers/water-bottles`
-- `../../composables/useHabitatContainers`
-- `../../composables/game/useSocialBehaviors`
 - `./GuineaPigInfoMenu.vue`
 - `./WaterBottleMenu.vue`
-- `./ChatBubble3D.vue`
-- `./ChewPopover3D.vue`
-- `./ItemPopover3D.vue`
 - `../basic/InventoryItemMenu.vue`
 - `../basic/ContainerContentsMenu.vue`
 - `./dialogs/CleanCageDialog.vue`
@@ -79,16 +74,30 @@ The template mounts a `<canvas>` (with `data-tutorial="cage"`) inside `.game-vie
 - `../../utils/placementId`
 - `../../utils/interactionEffects`
 - `../../utils/interactionValidation`
+- `../../composables/3d/use3DInteractions`
+- `../../composables/3d/use3DContainerMenu`
+- `../../composables/3d/use3DPlacement`
+- `../../composables/3d/use3DHabitatCare`
+- `../../composables/3d/use3DWaterBottle`
+- `../../composables/3d/use3DChatBubbles`
+- `../../composables/3d/use3DChewPopover`
+- `../../composables/3d/use3DItemPopover`
+- `../../composables/useHabitatContainers`
+- `../../composables/game/useSocialBehaviors`
+- `../../composables/3d/use3DSocialActions`
+- `./ChatBubble3D.vue`
+- `./ChewPopover3D.vue`
+- `./ItemPopover3D.vue`
 - `three`
 
 ## Notes
 
-- `chrome` prop needs the explicit `withDefaults` default of `true` — Vue casts absent Boolean props to false, which would otherwise hide the SimTopBar.
-- `data-tutorial="cage"` is intentionally on the canvas, not the wrapper, so FabCluster/dialogs don't accidentally satisfy the tutorial's click-to-advance check.
-- A `ResizeObserver` on the canvas supplements `window.resize` because layout-driven size changes (top bar mount, panel toggles) otherwise leave the renderer buffer and raycast picking stale.
-- Many mutable non-reactive module-level `let` variables and `Map`s (guineaPigModels, itemModels, physics3D, behaviors, playingState, chewingState, rings, cleanup fns) hold 3D state; they must be nulled/cleared in onUnmounted to avoid leaks — `disposeObject3D` and composable cleanups are called there.
-- Take-control mode auto-releases after `CONTROL_AUTO_RELEASE_MS` (30s) via both a timeout and a 1s countdown interval; both timers must be cleared on release/unmount.
-- `applyPlayerInteraction` dispatches a global `show-chat-bubble` CustomEvent on `document` that `use3DChatBubbles` listens for — a loosely-coupled DOM-event channel rather than direct calls.
-- Negative need impacts from interaction effects are deliberately skipped (cosmetic-only), mirroring gps2 behavior; only positive impacts and friendship gains are applied.
-- Container/chew/removable-item click detection walks the Three.js parent chain to match against `itemModels` entries and uses `getBaseItemId` plus supplies-store metadata (itemType/subCategory) to classify the clicked object.
-- Shift+click on chews/removable/physics items triggers a physics push instead of opening a popover.
+- The `data-tutorial="cage"` attribute is deliberately placed on the canvas element, not the wrapper, because the wrapper also contains FabCluster/dialogs which would falsely satisfy the tutorial's click-to-advance check.
+- `chrome` prop requires an explicit default of `true` because Vue casts absent Boolean props to `false`, which would otherwise hide the SimTopBar by default.
+- Many module-level mutable `let` variables (guineaPigModels, itemModels, physics3D, cleanup functions, controlMovement, resizeObserver, etc.) are only assigned inside `onMounted` and torn down in `onUnmounted`; the component is not safe to partially mount/unmount or use outside a single lifecycle.
+- A ResizeObserver is used in addition to window resize listener specifically because layout-driven canvas size changes (e.g. top bar mounting) are missed by window resize alone, which would leave the renderer and raycast picking stale.
+- Click handling in `handleCanvasClick` has strict priority ordering (placement > poop > container > water bottle > chew > removable item > physics > guinea pig > floor); reordering these checks changes interaction behavior.
+- Social actions assume exactly two guinea pigs exist (partner = 'the other GP'); will silently fail/log a warning if there isn't exactly one companion.
+- Negative need impacts from `applyPlayerInteraction`'s effect data are intentionally skipped (treated as cosmetic-only), only positive impacts are applied — mirrors gps2 behavior by design, not an oversight.
+- Control mode's arrow-key movement and camera key handling are mutually exclusive via `disableArrowKeys: () => !!controlledGuineaPigId.value` passed to `use3DCamera`.
+- The animation loop computes `deltaTime` from `requestAnimationFrame` timestamps with a 0.016 fallback on the first frame; `gameController.isPaused` gates physics, cloud drift, and water bubble updates but not camera/ring/chat-bubble updates.

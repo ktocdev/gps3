@@ -1,29 +1,30 @@
 ---
 source: src/composables/3d-models/shared/textures.ts
-source_hash: 45658f278bcb34c2962f66a99493a41caa22d172970a72b16fbadbe2aae88cfb
+source_hash: e62fefb4055371c2b52b270af6e2d2156660384f890fd11e5d70a7a379f36a73
 doc_class: generated-reference
-generated_by: anthropic/claude-opus-4-8
+generated_by: anthropic/claude-sonnet-5
 ---
 
-# Wood Texture Generator
+# Procedural Wood Texture Generator
 
 `src/composables/3d-models/shared/textures.ts`
 
-> This file provides a utility to procedurally generate a wood-grain texture using the HTML canvas API, returning a Three.js CanvasTexture for use in 3D models. It exists to give 3D scenes a natural wood appearance without loading external image assets.
+> Provides a utility to procedurally generate a wood-grain canvas texture for use as a Three.js material map, avoiding the need for external image assets in 3D models.
 
-The module exports a single function, `createWoodTexture`, which creates a 512x512 canvas and draws a procedural wood pattern.
+Exports a single function `createWoodTexture()` that synthesizes a 512x512 wood-grain texture using the HTML5 Canvas API:
 
-### Drawing steps
-1. Fills the canvas with a burlywood base color (`#DEB887`).
-2. Draws 100 vertical grain lines with randomized x-position, thickness (1-4px), and opacity (0.1-0.3), using a dark brown stroke. Each line is made wavy by applying a sine-based horizontal drift over the vertical axis.
-3. Adds 5000 random black/white pixels at low opacity (0.05) for noise/texture variation.
+- Creates an off-screen `<canvas>` element (not attached to DOM) sized 512x512.
+- Fills background with a burlywood base color (`#DEB887`).
+- Draws 100 wavy vertical grain lines with randomized x-position, line thickness (1-4px), and opacity (0.1-0.3), using a sine-wave horizontal drift to simulate natural grain variation.
+- Adds 5000 random single-pixel noise dots (black or white, low opacity) for subtle surface texture variation.
+- Wraps the canvas in a `THREE.CanvasTexture`, sets `colorSpace` to `SRGBColorSpace`, enables repeat wrapping on both axes, and sets repeat to (4, 1) so the texture tiles 4 times horizontally.
+- Returns the configured `THREE.CanvasTexture` ready to be assigned to a material's map property.
 
-### Texture output
-The canvas is wrapped in a `THREE.CanvasTexture` configured with `RepeatWrapping` on both axes and a repeat of `(4, 1)`, then returned.
+The function is purely synchronous and has no external state; each call generates a new randomized texture (results vary between calls due to `Math.random()` usage).
 
 ## Exports
 
-- **createWoodTexture** (function) — `createWoodTexture(): THREE.CanvasTexture`: Generates a procedural wood-grain texture on a 512x512 canvas and returns it as a Three.js CanvasTexture with horizontal 4x tiling.
+- **createWoodTexture** (function) — `function createWoodTexture(): THREE.CanvasTexture`: Generates a new procedural wood-grain texture via canvas drawing and returns it wrapped as a THREE.CanvasTexture with sRGB color space and horizontal repeat (4,1).
 
 ## Internal dependencies
 
@@ -31,6 +32,6 @@ The canvas is wrapped in a `THREE.CanvasTexture` configured with `RepeatWrapping
 
 ## Notes
 
-- Uses `document.createElement('canvas')`, so it requires a browser/DOM environment and cannot run in a pure server-side context.
-- The 2D context is retrieved with a non-null assertion (`getContext('2d')!`); it assumes the context is always available.
-- Output is non-deterministic since grain lines and noise use `Math.random()`, so each call produces a unique texture.
+- Relies on `document.createElement('canvas')`, so this function only works in a browser/DOM environment (not SSR-safe without guards).
+- Uses non-null assertion (`!`) on `canvas.getContext('2d')`, which will throw at runtime if the context is unavailable.
+- Output is non-deterministic (randomized grain and noise) — calling it multiple times produces visually different textures.

@@ -1,30 +1,26 @@
 ---
 source: src/composables/use3DTextures.ts
-source_hash: a7eabefdfb5315c2fd37bd2959348d54619a4ba67a5d34da0d3a1045f4f21985
+source_hash: 90d3ce056db1f09fd790dec8aa2dea44e2585feb18caaabf6dcf449e7f7e90a2
 doc_class: generated-reference
-generated_by: anthropic/claude-opus-4-8
+generated_by: anthropic/claude-sonnet-5
 ---
 
 # use3DTextures
 
 `src/composables/use3DTextures.ts`
 
-> A utility module providing helper functions for generating procedural Three.js textures and modifying geometry vertices. It exists to create natural wood-grain textures and to apply organic displacement to 3D geometries used in the application's 3D scenes.
+> Provides procedural texture generation and geometry displacement utilities for creating natural/organic-looking 3D assets (e.g., wood surfaces) in a Three.js scene.
 
-This module exports two standalone functions built on Three.js.
+Exposes two standalone functions (not actual Vue composables despite the filename/folder convention) built directly on the `three` library.
 
-### createWoodTexture
-Creates a 512x512 canvas, fills it with a burlywood base color (`#DEB887`), then draws 100 wavy vertical grain lines using randomized position, thickness, and opacity with a sine-based drift. It adds 5000 randomly placed black/white noise pixels at low opacity for texture variation. The canvas is wrapped in a `THREE.CanvasTexture` with `RepeatWrapping` on both axes and a repeat of `(4, 1)`, then returned.
+`createWoodTexture()` creates an offscreen 512x512 canvas, fills it with a burlywood base color, draws 100 wavy vertical strokes with randomized x-position, thickness, and opacity to simulate wood grain (using a sine-based drift function per Y row), then overlays 5000 random single-pixel noise specks for texture variation. The canvas is wrapped in a `THREE.CanvasTexture`, configured with sRGB color space, repeat wrapping on both axes, and a repeat factor of (4,1) so the grain tiles horizontally more than vertically.
 
-### displaceVertices
-Mutates a `THREE.BufferGeometry` in place by iterating over its position attribute. For each vertex it builds a position key (rounded to 4 decimals) to ensure shared/coincident vertices receive consistent displacement via a `displacementMap` cache. New displacements are random in x and z scaled by `magnitude`, with an optional twist effect applied using sine/cosine of the vertex's y coordinate. After applying displacements, it calls `computeVertexNormals()` to fix lighting.
-
-Both functions rely on browser DOM APIs (canvas) and are intended for client-side/3D rendering contexts.
+`displaceVertices(geometry, magnitude, twist)` mutates a `BufferGeometry`'s position attribute to add organic irregularity. It iterates every vertex, builds a string key from its rounded (4 decimal) x/y/z coordinates, and uses a `displacementMap` dictionary to ensure vertices sharing the same position (common at shared edges in a geometry) receive identical random displacement — preventing seams/cracks in meshes with duplicated vertices at seams. For new positions, it generates random dx/dz offsets scaled by `magnitude`, optionally adding a sinusoidal twist effect based on vertex.y when `twist` is nonzero. After displacing all vertices, it calls `geometry.computeVertexNormals()` to fix lighting.
 
 ## Exports
 
-- **createWoodTexture** (function) — `createWoodTexture(): THREE.CanvasTexture`: Generates a procedural wood-grain texture via a 512px canvas (burlywood base, wavy grain lines, noise) and returns a repeating CanvasTexture (repeat 4x1).
-- **displaceVertices** (function) — `displaceVertices(geometry: THREE.BufferGeometry, magnitude: number, twist?: number): void`: Displaces geometry vertices in the x/z plane by a random amount scaled by magnitude, with an optional twist effect. Shared vertices at the same position get identical displacement; recomputes vertex normals. Mutates the geometry in place.
+- **createWoodTexture** (function) — `createWoodTexture(): THREE.CanvasTexture`: Generates a procedural wood-grain CanvasTexture (512x512) with burlywood base, grain lines, and noise; configured with sRGB color space and (4,1) repeat wrapping.
+- **displaceVertices** (function) — `displaceVertices(geometry: THREE.BufferGeometry, magnitude: number, twist?: number): void`: Mutates the geometry's vertex positions in place with random (optionally twisted) displacement, keeping shared vertices consistent via a position-keyed map, then recomputes normals.
 
 ## Internal dependencies
 
@@ -32,6 +28,6 @@ Both functions rely on browser DOM APIs (canvas) and are intended for client-sid
 
 ## Notes
 
-- createWoodTexture depends on the DOM (document.createElement('canvas')); it will fail in non-browser/SSR environments.
-- displaceVertices mutates the passed geometry in place rather than returning a copy.
-- Only x and z coordinates are displaced; y is preserved. The shared-vertex map keys positions at 4-decimal precision, so vertices must match closely to share displacement.
+- Mutates the passed-in BufferGeometry directly rather than returning a new one.
+- Vertex matching for shared-position displacement relies on exact string-key equality at 4 decimal places, so floating point drift could cause supposedly-shared vertices to be treated as distinct.
+- Despite being in a 'composables' folder, these are plain utility functions with no reactive/Vue composable behavior.

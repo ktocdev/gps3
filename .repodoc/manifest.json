@@ -2,7 +2,7 @@
   "version": 1,
   "generator": {
     "provider": "anthropic",
-    "model": "claude-opus-4-8"
+    "model": "claude-sonnet-5"
   },
   "embeddings": {
     "provider": "sentence-transformers",
@@ -615,6 +615,10 @@
       "doc_class": "planning",
       "indexed_hash": "dda1dfb686d2454061b7402700e0c5f30ac4dd3e37f85480cc2ca4a123b6d56f"
     },
+    "docs/technical/3d-visual-polish-plan.md": {
+      "hash": "40cc098da999cda5d3a64a25983ea2e435b9dd24e78cea837d7fc89770668502",
+      "doc_class": "planning"
+    },
     "docs/technical/architecture-guidelines.md": {
       "hash": "74b38182cafd43d24846a9df9e27ab25b9fdc2bfe7603457eedfddee14bdb46e",
       "doc_class": "planning",
@@ -1110,10 +1114,10 @@
       "indexed_doc_hash": "8609d35dfb62a092409d6ec7b5aee15865e29b1cd73e148d5453695d9f66adbb"
     },
     "src/components/debug/prototypes/ModelViewerDebug.vue": {
-      "hash": "5dadc953fa7b5b8318732b78145e1ea2e8bc01f2f618f77736bf309fbd8b51b9",
+      "hash": "d5907e76823d48485779b446a5287d71ed3f4db0c6f26341066f01f8ab81d50b",
       "doc_class": "source",
       "doc": "docs/generated/src/components/debug/prototypes/ModelViewerDebug.vue.md",
-      "generated_hash": "5dadc953fa7b5b8318732b78145e1ea2e8bc01f2f618f77736bf309fbd8b51b9",
+      "generated_hash": "d5907e76823d48485779b446a5287d71ed3f4db0c6f26341066f01f8ab81d50b",
       "indexed_hash": "b94d5eae8bf94ff7138a8bd8bce2054868a51e4056f28779b7e0dab7bae292ac",
       "indexed_doc_hash": "b94d5eae8bf94ff7138a8bd8bce2054868a51e4056f28779b7e0dab7bae292ac"
     },
@@ -1198,10 +1202,10 @@
       "indexed_doc_hash": "f2b5109cdd67878257b24d4be37fa115969095e5afdbdcd9f6725b6c2829441b"
     },
     "src/components/game/GameView.vue": {
-      "hash": "1d14952d85f58a84e6d3ed6e8973346b60f12e56685fa10322ce87a913398392",
+      "hash": "aee3f089e20f341222092e5bd59b50fdeabde43293f8fc39427555598f70e42d",
       "doc_class": "source",
       "doc": "docs/generated/src/components/game/GameView.vue.md",
-      "generated_hash": "1d14952d85f58a84e6d3ed6e8973346b60f12e56685fa10322ce87a913398392",
+      "generated_hash": "aee3f089e20f341222092e5bd59b50fdeabde43293f8fc39427555598f70e42d",
       "indexed_hash": "507f1094e9d00e05a2f422a1d436caf5dc8805db66de9a7cd39af46b3fb1d274",
       "indexed_doc_hash": "507f1094e9d00e05a2f422a1d436caf5dc8805db66de9a7cd39af46b3fb1d274"
     },
@@ -1502,10 +1506,10 @@
       "indexed_doc_hash": "c5c3693e39311b353f3bc578df397b324ee44152c21d500d750db6dacf16c063"
     },
     "src/composables/3d-models/shared/textures.ts": {
-      "hash": "f83fff0ed17a90f87297951f6f12cf3a4c1bff0e26d1b42d53478c73ffa63400",
+      "hash": "e62fefb4055371c2b52b270af6e2d2156660384f890fd11e5d70a7a379f36a73",
       "doc_class": "source",
       "doc": "docs/generated/src/composables/3d-models/shared/textures.ts.md",
-      "generated_hash": "f83fff0ed17a90f87297951f6f12cf3a4c1bff0e26d1b42d53478c73ffa63400",
+      "generated_hash": "e62fefb4055371c2b52b270af6e2d2156660384f890fd11e5d70a7a379f36a73",
       "indexed_hash": "45658f278bcb34c2962f66a99493a41caa22d172970a72b16fbadbe2aae88cfb",
       "indexed_doc_hash": "45658f278bcb34c2962f66a99493a41caa22d172970a72b16fbadbe2aae88cfb"
     },
@@ -1548,6 +1552,30 @@
       "generated_hash": "a9d0e065b83a79b262aa61f407b2f198ed43c12c1be3460b36826cf2d7267e3d",
       "indexed_hash": "27ba7fd37791ad57ab11693bf13175bdec14857bad7dc8858645c037b80dca9a",
       "indexed_doc_hash": "27ba7fd37791ad57ab11693bf13175bdec14857bad7dc8858645c037b80dca9a"
+    },
+    "src/composables/3d/rendering/contactShadows.ts": {
+      "hash": "51e5b4e1a0e4cc4293a4d26fd6b8e5d82446a9e9cc63e4fef0b01eb13d34d232",
+      "doc_class": "source",
+      "doc": "docs/generated/src/composables/3d/rendering/contactShadows.ts.md",
+      "generated_hash": "51e5b4e1a0e4cc4293a4d26fd6b8e5d82446a9e9cc63e4fef0b01eb13d34d232"
+    },
+    "src/composables/3d/rendering/lightingRig.ts": {
+      "hash": "129369babe01a8da6b05e99c40f4256fa1bd1f71679e946ad66046463195600b",
+      "doc_class": "source",
+      "doc": "docs/generated/src/composables/3d/rendering/lightingRig.ts.md",
+      "generated_hash": "129369babe01a8da6b05e99c40f4256fa1bd1f71679e946ad66046463195600b"
+    },
+    "src/composables/3d/rendering/renderPipeline.ts": {
+      "hash": "4511b459a54b764624e3a30c97926d190207205bde48a2ecc65d89d96be74722",
+      "doc_class": "source",
+      "doc": "docs/generated/src/composables/3d/rendering/renderPipeline.ts.md",
+      "generated_hash": "4511b459a54b764624e3a30c97926d190207205bde48a2ecc65d89d96be74722"
+    },
+    "src/composables/3d/rendering/renderQuality.ts": {
+      "hash": "ca5d0531d4fb77717d4bdc693d9f9e68e2fe1da7596b12f87b8e421d1c2594c2",
+      "doc_class": "source",
+      "doc": "docs/generated/src/composables/3d/rendering/renderQuality.ts.md",
+      "generated_hash": "ca5d0531d4fb77717d4bdc693d9f9e68e2fe1da7596b12f87b8e421d1c2594c2"
     },
     "src/composables/3d/use3DBehavior.ts": {
       "hash": "e533dd099f2457b7b1f81782b6774abe8cbb34bf35d507408a5cc7dc4ad96614",
@@ -1734,10 +1762,10 @@
       "indexed_doc_hash": "af8dbc63e085dd082e18f29ee52b79a11a1de6ad983b5a214edcc8bd40bf1f5b"
     },
     "src/composables/use3DScene.ts": {
-      "hash": "018c66dafb3fd3910dc6636a7da77b2d3b579ba099b1cb1cf182fb342f90e7a2",
+      "hash": "8ceec193b88ba960d3ea1c29f4f6403723dbd97a621c1d8ef2c09c6e46002712",
       "doc_class": "source",
       "doc": "docs/generated/src/composables/use3DScene.ts.md",
-      "generated_hash": "018c66dafb3fd3910dc6636a7da77b2d3b579ba099b1cb1cf182fb342f90e7a2",
+      "generated_hash": "8ceec193b88ba960d3ea1c29f4f6403723dbd97a621c1d8ef2c09c6e46002712",
       "indexed_hash": "2a9fd1b94fedb1b3f59f167776513a3c890182efd55827df296f651c51c560bf",
       "indexed_doc_hash": "2a9fd1b94fedb1b3f59f167776513a3c890182efd55827df296f651c51c560bf"
     },
@@ -1750,10 +1778,10 @@
       "indexed_doc_hash": "b06cdce64633ea55a494800faf65a092ba80b9829b0d8ce1b0e0795b7577bce5"
     },
     "src/composables/use3DTextures.ts": {
-      "hash": "0047e4d40ea02507251523c0d08af238694310dd70a351fc5b2bbee486b9a1a7",
+      "hash": "90d3ce056db1f09fd790dec8aa2dea44e2585feb18caaabf6dcf449e7f7e90a2",
       "doc_class": "source",
       "doc": "docs/generated/src/composables/use3DTextures.ts.md",
-      "generated_hash": "0047e4d40ea02507251523c0d08af238694310dd70a351fc5b2bbee486b9a1a7",
+      "generated_hash": "90d3ce056db1f09fd790dec8aa2dea44e2585feb18caaabf6dcf449e7f7e90a2",
       "indexed_hash": "a7eabefdfb5315c2fd37bd2959348d54619a4ba67a5d34da0d3a1045f4f21985",
       "indexed_doc_hash": "a7eabefdfb5315c2fd37bd2959348d54619a4ba67a5d34da0d3a1045f4f21985"
     },
@@ -1782,10 +1810,10 @@
       "indexed_doc_hash": "b6dd8fe30c9845d415a2f8481bd12dae8bea59e9519888db3bc2a172359d9039"
     },
     "src/constants/3d.ts": {
-      "hash": "5521a2dc246ded1e139708e581815d2ba99ce70f0c4ce48ed25b3b6e1c62c556",
+      "hash": "22726e2b1f431597f8bd9aabb4ede0a8d5fed6713b2d699f733ac597dacb8cec",
       "doc_class": "source",
       "doc": "docs/generated/src/constants/3d.ts.md",
-      "generated_hash": "5521a2dc246ded1e139708e581815d2ba99ce70f0c4ce48ed25b3b6e1c62c556",
+      "generated_hash": "22726e2b1f431597f8bd9aabb4ede0a8d5fed6713b2d699f733ac597dacb8cec",
       "indexed_hash": "4adb3655d937fa3d62aa8bb59b997d0ba45e59cb35afe37b44a02b5278978b80",
       "indexed_doc_hash": "4adb3655d937fa3d62aa8bb59b997d0ba45e59cb35afe37b44a02b5278978b80"
     },
