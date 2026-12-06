@@ -149,6 +149,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { use3DScene } from '../../composables/use3DScene'
+import { resolveRenderQuality } from '../../composables/3d/rendering/renderQuality'
+import { createContactShadows, type ContactShadows } from '../../composables/3d/rendering/contactShadows'
 import { use3DCamera } from '../../composables/use3DCamera'
 import { use3DSync } from '../../composables/use3DSync'
 import { updateGuineaPigAnimation } from '../../composables/use3DGuineaPig'
@@ -572,7 +574,25 @@ function initializeGuineaPigBehaviors() {
 }
 
 // Initialize 3D scene
-const { scene, camera, worldGroup, initRenderer, handleResize, cleanup: cleanupScene, getRenderer } = use3DScene(canvasRef)
+const {
+  scene,
+  camera,
+  worldGroup,
+  initRenderer,
+  handleResize,
+  render: renderScene,
+  setQuality: setRenderQuality,
+  cleanup: cleanupScene,
+} = use3DScene(canvasRef, resolveRenderQuality(gameController.settings.performance.mode))
+
+// Follow the performance mode setting live
+watch(
+  () => gameController.settings.performance.mode,
+  (mode) => setRenderQuality(resolveRenderQuality(mode))
+)
+
+// Soft blob shadows that ground the guinea pigs
+let contactShadows: ContactShadows | null = null
 
 // Camera controls cleanup function
 let cleanupCamera: (() => void) | null = null
@@ -635,6 +655,12 @@ onMounted(() => {
   const syncResult = use3DSync(worldGroup, { use3DMovement: true })
   guineaPigModels = syncResult.guineaPigModels
   cleanupSync = syncResult.cleanup
+  contactShadows = createContactShadows(worldGroup, {
+    width: 2.6,
+    length: 4.2,
+    forwardOffset: 0.35,
+    opacity: 0.55,
+  })
 
   // Initialize guinea pigs and start hunger behaviors
   initializeGuineaPigBehaviors()
@@ -698,6 +724,10 @@ onUnmounted(() => {
   }
 
   if (cleanupSync) cleanupSync()
+  if (contactShadows) {
+    contactShadows.dispose()
+    contactShadows = null
+  }
   if (cleanupItems) cleanupItems()
   if (cleanupPoop) cleanupPoop()
   if (cleanupCamera) cleanupCamera()
@@ -854,10 +884,11 @@ function animate(currentTime: number = 0) {
   // Update chat bubble screen positions
   chatBubbles.updatePositions()
 
-  const renderer = getRenderer()
-  if (renderer) {
-    renderer.render(scene, camera)
+  if (guineaPigModels && contactShadows) {
+    contactShadows.sync(guineaPigModels)
   }
+
+  renderScene()
 }
 
 // Ring creation helpers
@@ -1746,7 +1777,9 @@ function createBeddingTexture(): THREE.CanvasTexture {
   canvas.height = size
   const ctx = canvas.getContext('2d')!
 
-  ctx.fillStyle = '#fdfbf7'
+  // Warm paper-bedding cream: kept below pure white so lit areas keep
+  // texture detail after tone mapping
+  ctx.fillStyle = '#e9e1d2'
   ctx.fillRect(0, 0, size, size)
 
   for (let i = 0; i < ENVIRONMENT_CONFIG.BEDDING_PIECES; i++) {
@@ -1755,9 +1788,9 @@ function createBeddingTexture(): THREE.CanvasTexture {
     const w = 15 + Math.random() * 25
     const h = 15 + Math.random() * 25
     const rotation = Math.random() * Math.PI
-    const val = 230 + Math.floor(Math.random() * 25)
+    const val = 205 + Math.floor(Math.random() * 40)
 
-    ctx.fillStyle = `rgb(${val}, ${val}, ${val})`
+    ctx.fillStyle = `rgb(${val}, ${val - 6}, ${val - 16})`
     ctx.save()
     ctx.translate(x, y)
     ctx.rotate(rotation)
@@ -1772,6 +1805,7 @@ function createBeddingTexture(): THREE.CanvasTexture {
   }
 
   const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
   texture.wrapS = THREE.RepeatWrapping
   texture.wrapT = THREE.RepeatWrapping
   texture.repeat.set(6, 6)

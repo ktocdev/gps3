@@ -35,6 +35,21 @@
               </button>
             </div>
           </Details>
+          <Details summary="✨ Render Quality">
+            <div class="model-viewer-debug__model-list">
+              <button
+                v-for="tier in renderQualityTiers"
+                :key="tier"
+                :class="[
+                  'model-viewer-debug__model-item',
+                  { 'model-viewer-debug__model-item--selected': renderQuality === tier }
+                ]"
+                @click="selectRenderQuality(tier)"
+              >
+                {{ tier }}
+              </button>
+            </div>
+          </Details>
         </SidePanel3D>
 
         <!-- Model Info Overlay -->
@@ -64,6 +79,9 @@ import * as THREE from 'three'
 import Details from '../../basic/Details.vue'
 import DebugPanel from '../ui/DebugPanel.vue'
 import SidePanel3D from '../../game/SidePanel3D.vue'
+import { createRenderPipeline, type RenderPipeline } from '../../../composables/3d/rendering/renderPipeline'
+import { createLightingRig, type LightingRig } from '../../../composables/3d/rendering/lightingRig'
+import { RENDER_QUALITY_PRESETS, type RenderQuality } from '../../../composables/3d/rendering/renderQuality'
 
 // Model factories
 import { createGuineaPigModel, updateGuineaPigAnimation } from '../../../composables/use3DGuineaPig'
@@ -267,11 +285,20 @@ const modelRegistry: ModelCategory[] = [
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const selectedModelId = ref<string>('guinea-pig')
 const showModelPanel = ref(true)
+const renderQualityTiers: RenderQuality[] = ['low', 'medium', 'high']
+const renderQuality = ref<RenderQuality>('high')
+
+function selectRenderQuality(tier: RenderQuality) {
+  renderQuality.value = tier
+  pipeline?.setQuality(tier)
+  lighting?.setShadowMapSize(RENDER_QUALITY_PRESETS[tier].shadowMapSize)
+}
 
 // THREE.js objects (non-reactive)
 let scene: THREE.Scene | null = null
 let camera: THREE.PerspectiveCamera | null = null
-let renderer: THREE.WebGLRenderer | null = null
+let pipeline: RenderPipeline | null = null
+let lighting: LightingRig | null = null
 let worldGroup: THREE.Group | null = null
 let currentModel: THREE.Group | null = null
 let animationFrameId: number | null = null
@@ -292,9 +319,8 @@ const currentModelInfo = computed(() => {
 function initScene() {
   if (!canvasRef.value) return
 
-  // Create scene with sky blue background
+  // Create scene (background comes from the shared lighting rig)
   scene = new THREE.Scene()
-  scene.background = new THREE.Color(0x87CEEB)
 
   // Setup camera
   const aspect = canvasRef.value.clientWidth / canvasRef.value.clientHeight
@@ -311,15 +337,8 @@ function initScene() {
   )
   camera.lookAt(0, 2, 0)
 
-  // Create renderer
-  renderer = new THREE.WebGLRenderer({
-    canvas: canvasRef.value,
-    antialias: true,
-  })
-  renderer.setSize(canvasRef.value.clientWidth, canvasRef.value.clientHeight)
-  renderer.setPixelRatio(window.devicePixelRatio)
-  renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap
+  // Same renderer + post-processing chain as the game view
+  pipeline = createRenderPipeline(canvasRef.value, scene, camera, renderQuality.value)
 
   // World group for rotation
   worldGroup = new THREE.Group()
@@ -345,30 +364,14 @@ function initScene() {
  * Setup scene lighting
  */
 function setupLighting() {
-  if (!scene) return
+  if (!scene || !pipeline) return
 
-  // Ambient light
-  const ambient = new THREE.AmbientLight(0xffffff, 0.5)
-  scene.add(ambient)
-
-  // Main directional light (sun)
-  const directional = new THREE.DirectionalLight(0xffffff, 0.8)
-  directional.position.set(10, 20, 10)
-  directional.castShadow = true
-  directional.shadow.mapSize.width = 1024
-  directional.shadow.mapSize.height = 1024
-  directional.shadow.camera.near = 0.5
-  directional.shadow.camera.far = 50
-  directional.shadow.camera.left = -15
-  directional.shadow.camera.right = 15
-  directional.shadow.camera.top = 15
-  directional.shadow.camera.bottom = -15
-  scene.add(directional)
-
-  // Back fill light
-  const backLight = new THREE.DirectionalLight(0xccccff, 0.4)
-  backLight.position.set(-5, 10, -10)
-  scene.add(backLight)
+  // Shared rig (sky, environment lighting, hemisphere, sun, rim),
+  // with a tighter shadow frustum for the small viewer platform
+  lighting = createLightingRig(scene, pipeline.renderer, {
+    shadowBounds: 12,
+    shadowMapSize: RENDER_QUALITY_PRESETS[renderQuality.value].shadowMapSize,
+  })
 }
 
 /**
@@ -675,7 +678,7 @@ function selectModel(modelId: string) {
  */
 let lastTime = 0
 function animate(time: number = 0) {
-  if (!renderer || !scene || !camera) return
+  if (!pipeline || !scene || !camera) return
 
   animationFrameId = requestAnimationFrame(animate)
 
@@ -690,21 +693,16 @@ function animate(time: number = 0) {
   // Update camera look-at
   camera.lookAt(0, 2, 0)
 
-  renderer.render(scene, camera)
+  pipeline.render()
 }
 
 /**
  * Handle window resize
  */
 function handleResize() {
-  if (!canvasRef.value || !camera || !renderer) return
+  if (!canvasRef.value || !pipeline) return
 
-  const width = canvasRef.value.clientWidth
-  const height = canvasRef.value.clientHeight
-
-  camera.aspect = width / height
-  camera.updateProjectionMatrix()
-  renderer.setSize(width, height)
+  pipeline.setSize(canvasRef.value.clientWidth, canvasRef.value.clientHeight)
 }
 
 // Lifecycle
@@ -729,10 +727,11 @@ onUnmounted(() => {
     disposeObject3D(currentModel)
   }
 
-  // Dispose renderer
-  if (renderer) {
-    renderer.dispose()
-  }
+  // Dispose lighting and renderer
+  lighting?.dispose()
+  lighting = null
+  pipeline?.dispose()
+  pipeline = null
 
   window.removeEventListener('resize', handleResize)
 })
