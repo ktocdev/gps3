@@ -1,18 +1,19 @@
 import type { Ref } from 'vue'
 import * as THREE from 'three'
-import { CAMERA_CONFIG, SCENE_COLORS, LIGHTING_CONFIG } from '../constants/3d'
-import { disposeScene, disposeRenderer } from '../utils/three-cleanup'
+import { CAMERA_CONFIG, LIGHTING_CONFIG } from '../constants/3d'
+import { disposeScene } from '../utils/three-cleanup'
+import { createRenderPipeline, type RenderPipeline } from './3d/rendering/renderPipeline'
+import { createLightingRig, type LightingRig } from './3d/rendering/lightingRig'
+import { RENDER_QUALITY_PRESETS, type RenderQuality } from './3d/rendering/renderQuality'
 
-export function use3DScene(canvasRef: Ref<HTMLCanvasElement | null>) {
+export function use3DScene(canvasRef: Ref<HTMLCanvasElement | null>, initialQuality: RenderQuality = 'high') {
   // Scene
   const scene = new THREE.Scene()
-  scene.background = new THREE.Color(SCENE_COLORS.SKY)
-  scene.fog = new THREE.Fog(SCENE_COLORS.SKY, 40, 120)
 
   // Camera
   const camera = new THREE.PerspectiveCamera(
     CAMERA_CONFIG.FOV,
-    1, // Aspect - will be set in initRenderer
+    1, // Aspect - set by the render pipeline
     CAMERA_CONFIG.NEAR,
     CAMERA_CONFIG.FAR,
   )
@@ -23,85 +24,50 @@ export function use3DScene(canvasRef: Ref<HTMLCanvasElement | null>) {
   )
   camera.lookAt(0, 0, 0)
 
-  // Renderer
-  let renderer: THREE.WebGLRenderer | null = null
-
   // World Group (for rotation)
   const worldGroup = new THREE.Group()
   scene.add(worldGroup)
 
-  // Lighting
-  const ambientLight = new THREE.AmbientLight(
-    SCENE_COLORS.AMBIENT_LIGHT,
-    LIGHTING_CONFIG.AMBIENT_INTENSITY
-  )
-  scene.add(ambientLight)
+  let pipeline: RenderPipeline | null = null
+  let lighting: LightingRig | null = null
 
-  const dirLight = new THREE.DirectionalLight(
-    SCENE_COLORS.DIRECTIONAL_LIGHT,
-    LIGHTING_CONFIG.DIRECTIONAL_INTENSITY
-  )
-  dirLight.position.set(15, 30, 20)
-  dirLight.castShadow = true
-  dirLight.shadow.mapSize.width = LIGHTING_CONFIG.SHADOW_MAP_SIZE
-  dirLight.shadow.mapSize.height = LIGHTING_CONFIG.SHADOW_MAP_SIZE
-  dirLight.shadow.camera.left = -LIGHTING_CONFIG.SHADOW_CAMERA_BOUNDS
-  dirLight.shadow.camera.right = LIGHTING_CONFIG.SHADOW_CAMERA_BOUNDS
-  dirLight.shadow.camera.top = LIGHTING_CONFIG.SHADOW_CAMERA_BOUNDS
-  dirLight.shadow.camera.bottom = -LIGHTING_CONFIG.SHADOW_CAMERA_BOUNDS
-  scene.add(dirLight)
-
-  const backLight = new THREE.DirectionalLight(
-    SCENE_COLORS.BACK_LIGHT,
-    LIGHTING_CONFIG.BACK_LIGHT_INTENSITY
-  )
-  backLight.position.set(-15, 15, -15)
-  scene.add(backLight)
-
-  // Initialize renderer
+  // Initialize renderer, post-processing and lighting (needs the canvas)
   function initRenderer() {
     if (!canvasRef.value) return null
 
-    const canvas = canvasRef.value
-    const width = canvas.clientWidth
-    const height = canvas.clientHeight
-
-    renderer = new THREE.WebGLRenderer({
-      canvas: canvas,
-      antialias: true,
+    pipeline = createRenderPipeline(canvasRef.value, scene, camera, initialQuality)
+    lighting = createLightingRig(scene, pipeline.renderer, {
+      shadowMapSize: RENDER_QUALITY_PRESETS[initialQuality].shadowMapSize,
+      fog: { near: LIGHTING_CONFIG.FOG_NEAR, far: LIGHTING_CONFIG.FOG_FAR },
     })
-    renderer.setSize(width, height, false)
-    renderer.shadowMap.enabled = true
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap
-    renderer.localClippingEnabled = true
+    pipeline.onQualityChange((quality) => {
+      lighting?.setShadowMapSize(RENDER_QUALITY_PRESETS[quality].shadowMapSize)
+    })
 
-    // Set camera aspect
-    camera.aspect = width / height
-    camera.updateProjectionMatrix()
-
-    return renderer
+    return pipeline.renderer
   }
 
   // Handle canvas resize
   function handleResize() {
-    if (!renderer || !canvasRef.value) return
+    if (!pipeline || !canvasRef.value) return
+    pipeline.setSize(canvasRef.value.clientWidth, canvasRef.value.clientHeight)
+  }
 
-    const width = canvasRef.value.clientWidth
-    const height = canvasRef.value.clientHeight
+  function render() {
+    pipeline?.render()
+  }
 
-    camera.aspect = width / height
-    camera.updateProjectionMatrix()
-    renderer.setSize(width, height, false)
+  function setQuality(quality: RenderQuality) {
+    pipeline?.setQuality(quality)
   }
 
   // Cleanup - dispose all Three.js resources
   function cleanup() {
-    // Dispose scene and all its children
+    lighting?.dispose()
+    lighting = null
     disposeScene(scene)
-
-    // Dispose renderer
-    disposeRenderer(renderer)
-    renderer = null
+    pipeline?.dispose()
+    pipeline = null
   }
 
   return {
@@ -110,7 +76,9 @@ export function use3DScene(canvasRef: Ref<HTMLCanvasElement | null>) {
     worldGroup,
     initRenderer,
     handleResize,
+    render,
+    setQuality,
     cleanup,
-    getRenderer: () => renderer,
+    getRenderer: () => pipeline?.renderer ?? null,
   }
 }

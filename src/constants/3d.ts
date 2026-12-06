@@ -45,19 +45,50 @@ export const CAMERA_CONFIG = {
 
 // Scene Colors
 export const SCENE_COLORS = {
-  SKY: 0x87CEEB,
-  AMBIENT_LIGHT: 0xffffff,
-  DIRECTIONAL_LIGHT: 0xffffff,
-  BACK_LIGHT: 0xccccff,
+  // Sky gradient stops (CSS colors, painted into the background texture)
+  SKY_ZENITH: '#5fa8e8',
+  SKY_MID: '#9fcdf2',
+  SKY_HORIZON: '#e4f1f7',
+  GROUND_HORIZON: '#d9ecf7',
+  GROUND_NADIR: '#a8d2ef',
+  // Lights
+  HEMI_SKY: 0xd8ecff,
+  HEMI_GROUND: 0xd9c29a,
+  SUN: 0xfff0d9,
+  RIM: 0xc9dcff,
 } as const
 
-// Lighting Configuration
+// Lighting Configuration (physical light units, three r155+)
 export const LIGHTING_CONFIG = {
-  AMBIENT_INTENSITY: 0.5,
-  DIRECTIONAL_INTENSITY: 0.8,
-  BACK_LIGHT_INTENSITY: 0.4,
+  ENVIRONMENT_INTENSITY: 0.3,
+  HEMISPHERE_INTENSITY: 0.55,
+  SUN_INTENSITY: 2.1,
+  RIM_INTENSITY: 0.5,
+  TONE_MAPPING_EXPOSURE: 1.0,
   SHADOW_MAP_SIZE: 2048,
-  SHADOW_CAMERA_BOUNDS: 30,
+  // Habitat half-diagonal is ~26 units; the world group rotates under the
+  // fixed sun, so the frustum must cover the habitat at any rotation.
+  SHADOW_CAMERA_BOUNDS: 27,
+  SHADOW_BIAS: -0.0004,
+  SHADOW_NORMAL_BIAS: 0.03,
+  FOG_NEAR: 60,
+  FOG_FAR: 160,
+} as const
+
+// Post-processing Configuration
+export const POSTPROCESSING_CONFIG = {
+  AO: {
+    RADIUS: 1.2,
+    DISTANCE_EXPONENT: 1.5,
+    THICKNESS: 2.0,
+    SCALE: 1.0,
+    SAMPLES: 16,
+    BLEND_INTENSITY: 0.85,
+  },
+  VIGNETTE: {
+    OFFSET: 1.05,
+    DARKNESS: 0.55,
+  },
 } as const
 
 // Environment Configuration
