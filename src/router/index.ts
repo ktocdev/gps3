@@ -29,6 +29,12 @@ const router = createRouter({
       component: DebugView
     },
     {
+      // Standalone 3D model viewer (lazy: keeps three.js debug tooling out of the game bundle)
+      path: '/models',
+      name: 'models',
+      component: () => import('../views/ModelViewerView.vue')
+    },
+    {
       path: '/home',
       redirect: '/'
     }
