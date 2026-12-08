@@ -55,6 +55,8 @@ Build a place to judge changes before touching the game.
 
 The guinea pig is what players look at most, so it deserves the most effort.
 
+> **Status (Dec 2026): prototype built, model viewer only.** Code is in `src/composables/3d-models/characters/`: `guineaPigBody.ts`, `shellFur.ts`, `guineaPigCoats.ts`, `guineaPigV2.ts`. The body is one blended-ellipsoid mesh, and the head turns in the shader (the neck bends smoothly). Shell fur is a single instanced draw call. Coat patterns: self, agouti, dutch, tricolor, tortoiseshell, himalayan, roan, brindle, dalmatian. Idle life: breathing, blinking, nose wiggles, ear twitches, looking around. **Not done yet:** game integration, walk cycle and action animations, a fur shell count per quality tier, frame-rate measurement, Abyssinian rosettes, long-haired breeds.
+
 **Body:** replace the separate spheres with **one continuous mesh**:
 - Option A (recommended): a procedural body built from an SDF/metaball blend (body, head, haunches, cheeks), meshed once with marching cubes, smoothed, then skinned to a small bone rig (spine, head, 4 feet, ears). It stays procedural, so breeds become parameter sets.
 - Option B: authored glTF made in Blender (by you, commissioned, or scripted with Blender Python) and loaded with `GLTFLoader`. Best possible quality, but each breed costs more.
