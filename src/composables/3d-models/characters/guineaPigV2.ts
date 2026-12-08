@@ -537,6 +537,11 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
   root.userData.update = update
   /** Set true to keep the head facing forward (model viewer close-ups) */
   root.userData.holdPose = false
+  /** Close-up targets for the model viewer (model space) */
+  root.userData.focusPoints = [
+    { label: 'Face', target: new THREE.Vector3(0, 1.4, 1.65), radius: 1.1 },
+    { label: 'Front feet', target: new THREE.Vector3(0, 0.25, 0.85), radius: 0.85 },
+  ]
 
   return root
 }
