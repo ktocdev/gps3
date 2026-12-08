@@ -1,32 +1,21 @@
 ---
 source: src/router/index.ts
-source_hash: 6495c20468ec22ac2e7132d14197895d3511d552ed132b8c6756a1d79a5a473f
+source_hash: 7da3530e6cb0bb2c834fd575395bf21c977279207bbf5fcf7a353abb203eec0e
 doc_class: generated-reference
-generated_by: anthropic/claude-opus-4-8
+generated_by: anthropic/claude-sonnet-5
 ---
 
-# Vue Router Configuration
+# Vue Router configuration
 
 `src/router/index.ts`
 
-> This file defines and exports the Vue Router instance for the gps3 application, configuring all top-level routes and their nesting structure. It maps URL paths to view components and sets up the navigation shell used across the app.
+> Defines the application's client-side routing table, mapping URL paths to top-level views and nesting the main game screens under a shared shell layout.
 
-Uses `createRouter` with `createWebHistory` (based on `import.meta.env.BASE_URL`) to build the router.
-
-### Routes
-- `/` renders `GameShellView` as a layout shell with two nested children:
-  - `''` (default) → `play` route, renders `PlayView`
-  - `store` → `store` route, renders `StoreView`
-- `/debug` → `debug` route, renders `DebugView` (standalone, not under the shell)
-- `/home` → redirects to `/`
-
-The router instance is exported as the default export for registration in the app entry point.
-
-A comment documents an intentional design decision: simulation play/pause state is not tied to routing; the sim retains its state as the player navigates between Live Mode, the Supplies Store, and Debug. Window-hidden/orientation auto-pauses are handled elsewhere and are not navigation-driven.
+Creates a single Vue Router instance using HTML5 history mode (`createWebHistory`) scoped to `import.meta.env.BASE_URL`. The route tree has a root path `/` rendering `GameShellView` as a layout shell, with two nested child routes: an empty path (`name: 'play'`) rendering `PlayView`, and `store` (`name: 'store'`) rendering `StoreView`. Two additional top-level routes exist outside the shell: `/debug` (`name: 'debug'`) rendering `DebugView`, and `/models` (`name: 'models'`) which lazy-loads `ModelViewerView.vue` via dynamic import to keep three.js debug tooling out of the main bundle. A legacy `/home` path redirects to `/`. The default export is the configured router instance, intended to be installed on the Vue app elsewhere (e.g. main.ts). A comment clarifies that play/pause simulation state is independent of routing and persists across navigation between Live Mode, Store, and Debug views.
 
 ## Exports
 
-- **default** (config) — `const router: Router`: The configured Vue Router instance with nested routes under GameShellView (play, store), a standalone debug route, and a /home → / redirect.
+- **default** (config) — `Router`: The configured Vue Router instance exported as default, containing all app routes and history mode settings.
 
 ## Internal dependencies
 
@@ -34,8 +23,10 @@ A comment documents an intentional design decision: simulation play/pause state 
 - `../views/PlayView.vue`
 - `../views/StoreView.vue`
 - `../views/DebugView.vue`
+- `../views/ModelViewerView.vue`
 - `vue-router`
 
 ## Notes
 
-- Play/pause state is deliberately decoupled from routing — the simulation persists its state across navigation; auto-pause logic (window-hidden/orientation) lives elsewhere.
+- ModelViewerView is lazy-loaded via dynamic import specifically to avoid bundling three.js debug tooling with the main app.
+- Play/pause and other simulation state are intentionally not route-driven; navigating between views does not affect simulation playback state.

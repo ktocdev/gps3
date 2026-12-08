@@ -1114,10 +1114,10 @@
       "indexed_doc_hash": "8609d35dfb62a092409d6ec7b5aee15865e29b1cd73e148d5453695d9f66adbb"
     },
     "src/components/debug/prototypes/ModelViewerDebug.vue": {
-      "hash": "0ea666213945e14eee5ce0869f18ce51869ea3bb9f74d6b7ae38cabf219cfb32",
+      "hash": "f3a1ad16b515aa282b266cab608362ccd8aa9544872b25edc84008f36b2cb011",
       "doc_class": "source",
       "doc": "docs/generated/src/components/debug/prototypes/ModelViewerDebug.vue.md",
-      "generated_hash": "0ea666213945e14eee5ce0869f18ce51869ea3bb9f74d6b7ae38cabf219cfb32",
+      "generated_hash": "f3a1ad16b515aa282b266cab608362ccd8aa9544872b25edc84008f36b2cb011",
       "indexed_hash": "b94d5eae8bf94ff7138a8bd8bce2054868a51e4056f28779b7e0dab7bae292ac",
       "indexed_doc_hash": "b94d5eae8bf94ff7138a8bd8bce2054868a51e4056f28779b7e0dab7bae292ac"
     },
@@ -1417,6 +1417,12 @@
       "indexed_hash": "3ed8e73b4a0899bddbce57ee312da00271cb22ec7a46845bfb0870f8e87030ab",
       "indexed_doc_hash": "3ed8e73b4a0899bddbce57ee312da00271cb22ec7a46845bfb0870f8e87030ab"
     },
+    "src/components/model-viewer/ModelViewer.vue": {
+      "hash": "cc4f4e27fcfc4589803f45d8e396cbcc083f1da2bfc0a3ec44c3398f53a22ded",
+      "doc_class": "source",
+      "doc": "docs/generated/src/components/model-viewer/ModelViewer.vue.md",
+      "generated_hash": "cc4f4e27fcfc4589803f45d8e396cbcc083f1da2bfc0a3ec44c3398f53a22ded"
+    },
     "src/composables/3d-models/bedding/beds.ts": {
       "hash": "58ab6d184ce7ba2e0da607ab7b95af0f6e2e36c0bdea3649e7b81b69fb2d00cd",
       "doc_class": "source",
@@ -1438,10 +1444,10 @@
       "generated_hash": "54086e263ea91a471dd949b91b80884048ef25c2a1319e586f3a4828fbb30956"
     },
     "src/composables/3d-models/characters/guineaPigV2.ts": {
-      "hash": "02e507b2ac06cb95c7aed65eff91bf1e53d10eb13d017c3f3bb7ca5f6714dfeb",
+      "hash": "1dfaa327eb3cc293297160f6403a1a7cd11bf89445d28b84c8ca2d3117dcf845",
       "doc_class": "source",
       "doc": "docs/generated/src/composables/3d-models/characters/guineaPigV2.ts.md",
-      "generated_hash": "02e507b2ac06cb95c7aed65eff91bf1e53d10eb13d017c3f3bb7ca5f6714dfeb"
+      "generated_hash": "1dfaa327eb3cc293297160f6403a1a7cd11bf89445d28b84c8ca2d3117dcf845"
     },
     "src/composables/3d-models/characters/shellFur.ts": {
       "hash": "5716faae70572b0a541a3ad50953976b538f31448e7e96d7d07b560b09d8de75",
@@ -1705,6 +1711,18 @@
       "indexed_hash": "9c18116ddf3c39fb6473e89d3175234337404ac0cc64fe6ae2fd93ac2b89a726",
       "indexed_doc_hash": "9c18116ddf3c39fb6473e89d3175234337404ac0cc64fe6ae2fd93ac2b89a726"
     },
+    "src/composables/3d/viewer/modelRegistry.ts": {
+      "hash": "36aebfc4dbf9086e27eddb50c9824103fe98e3ec2be685704feafee8c617a3d0",
+      "doc_class": "source",
+      "doc": "docs/generated/src/composables/3d/viewer/modelRegistry.ts.md",
+      "generated_hash": "36aebfc4dbf9086e27eddb50c9824103fe98e3ec2be685704feafee8c617a3d0"
+    },
+    "src/composables/3d/viewer/useModelViewer.ts": {
+      "hash": "dda6d47d0109c0718d0976782707173686b8c0efe6a876d7bc63bf77348fd254",
+      "doc_class": "source",
+      "doc": "docs/generated/src/composables/3d/viewer/useModelViewer.ts.md",
+      "generated_hash": "dda6d47d0109c0718d0976782707173686b8c0efe6a876d7bc63bf77348fd254"
+    },
     "src/composables/game/useGuineaPigBehavior.ts": {
       "hash": "1c1b9fccba814b2bd78497e7db59ec4fb920a68d23dcdba5354439480b81232e",
       "doc_class": "source",
@@ -1874,10 +1892,10 @@
       "indexed_doc_hash": "64e7be4bebfbf250ee23122e31629044cd82fbfceee0f94501601c730e8c303e"
     },
     "src/router/index.ts": {
-      "hash": "09f01596d4fdcc3210d38850d9b1993f5bed9d3d924428adc067dd4ecac029ae",
+      "hash": "7da3530e6cb0bb2c834fd575395bf21c977279207bbf5fcf7a353abb203eec0e",
       "doc_class": "source",
       "doc": "docs/generated/src/router/index.ts.md",
-      "generated_hash": "09f01596d4fdcc3210d38850d9b1993f5bed9d3d924428adc067dd4ecac029ae",
+      "generated_hash": "7da3530e6cb0bb2c834fd575395bf21c977279207bbf5fcf7a353abb203eec0e",
       "indexed_hash": "6495c20468ec22ac2e7132d14197895d3511d552ed132b8c6756a1d79a5a473f",
       "indexed_doc_hash": "6495c20468ec22ac2e7132d14197895d3511d552ed132b8c6756a1d79a5a473f"
     },
@@ -2368,6 +2386,12 @@
       "generated_hash": "3d5e51e69bff931e4f092f074048416da19384e46780db256a4302347ea7e790",
       "indexed_hash": "6a7dfa6d4723f1f99e6927d8fbf421b9710955de6f90488e3f5bd93c9d02fb21",
       "indexed_doc_hash": "6a7dfa6d4723f1f99e6927d8fbf421b9710955de6f90488e3f5bd93c9d02fb21"
+    },
+    "src/views/ModelViewerView.vue": {
+      "hash": "db321099230df927970c49ed10b7ccacad51ceb8a4f9f00b1f5b61cad8b75cd0",
+      "doc_class": "source",
+      "doc": "docs/generated/src/views/ModelViewerView.vue.md",
+      "generated_hash": "db321099230df927970c49ed10b7ccacad51ceb8a4f9f00b1f5b61cad8b75cd0"
     },
     "src/views/PetStoreDebugView.vue": {
       "hash": "ccfd233294b2865338386fb74a00d5be18f3c415b924579cb5fc3d67a9ec2bbd",
