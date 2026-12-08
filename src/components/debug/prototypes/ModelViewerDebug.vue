@@ -67,6 +67,8 @@
           <span>Shift+Drag to pan</span>
           <span>Scroll to zoom</span>
           <span>R to reset</span>
+          <span>C: close-ups</span>
+          <span>P: hold head</span>
         </div>
       </div>
     </DebugPanel>
@@ -85,6 +87,8 @@ import { RENDER_QUALITY_PRESETS, type RenderQuality } from '../../../composables
 
 // Model factories
 import { createGuineaPigModel, updateGuineaPigAnimation } from '../../../composables/use3DGuineaPig'
+import { createGuineaPigV2 } from '../../../composables/3d-models/characters/guineaPigV2'
+import { COAT_PRESETS } from '../../../composables/3d-models/characters/guineaPigCoats'
 import { createHandModel, setHandPose } from '../../../composables/3d-models/use3DHand'
 import { createCucumberSlice, createCarrotStick } from '../../../composables/3d-models/food/vegetables'
 import { createPelletPile } from '../../../composables/3d-models/food/pellets'
@@ -128,8 +132,58 @@ const VIEWER_CONFIG = {
   PINCH_ZOOM_SPEED: 0.05,
 }
 
+// Guinea pig v2 prototype: one entry per coat preset, plus a v1/v2 comparison
+const GUINEA_PIG_V2_COATS: Array<{ key: string; name: string }> = [
+  { key: 'tricolor', name: 'Tricolor (American)' },
+  { key: 'self-cream', name: 'Self Cream' },
+  { key: 'agouti-golden', name: 'Golden Agouti' },
+  { key: 'dutch-chocolate', name: 'Chocolate Dutch' },
+  { key: 'himalayan', name: 'Himalayan' },
+  { key: 'roan-gray', name: 'Gray Roan' },
+  { key: 'teddy-brindle', name: 'Teddy Brindle' },
+]
+
+function createV1V2Comparison(): THREE.Group {
+  const group = new THREE.Group()
+  const v1 = createGuineaPigModel()
+  v1.position.x = -2.2
+  const v2 = createGuineaPigV2(COAT_PRESETS['self-cream']!)
+  v2.position.x = 2.2
+  group.add(v1, v2)
+  group.userData.update = (dt: number) => {
+    v2.userData.holdPose = group.userData.holdPose
+    ;(v2.userData.update as (dt: number) => void)(dt)
+  }
+  return group
+}
+
 // Model registry
 const modelRegistry: ModelCategory[] = [
+  {
+    id: 'guinea-pig-v2',
+    label: 'Guinea Pig v2 (prototype)',
+    icon: '🧪',
+    models: [
+      {
+        id: 'gp-v2-compare',
+        name: 'Compare v1 / v2',
+        description: 'Current model (left) next to the v2 prototype (right)',
+        factory: createV1V2Comparison,
+      },
+      ...GUINEA_PIG_V2_COATS.map(({ key, name }) => ({
+        id: `gp-v2-${key}`,
+        name,
+        description: 'Single-mesh body, shell fur, idle life',
+        factory: () => createGuineaPigV2(COAT_PRESETS[key]!),
+      })),
+      {
+        id: 'gp-v2-no-fur',
+        name: 'Tricolor (no fur, low tier)',
+        description: 'Same body without fur shells, for low quality / mobile',
+        factory: () => createGuineaPigV2(COAT_PRESETS['tricolor']!, { shellCount: 0 }),
+      },
+    ],
+  },
   {
     id: 'characters',
     label: 'Characters',
@@ -304,6 +358,21 @@ let currentModel: THREE.Group | null = null
 let animationFrameId: number | null = null
 let cleanupControls: (() => void) | null = null
 
+// Camera framings cycled with C: default, whole guinea pig, side profile,
+// three-quarter face, straight-on face. Each also sets the model's turn.
+const CAMERA_FRAMINGS = [
+  { position: new THREE.Vector3(VIEWER_CONFIG.INITIAL_POSITION.x, VIEWER_CONFIG.INITIAL_POSITION.y, VIEWER_CONFIG.INITIAL_POSITION.z), target: new THREE.Vector3(0, 2, 0), turn: 0 },
+  { position: new THREE.Vector3(1.6, 1.7, 5.6), target: new THREE.Vector3(0, 1.1, 0.6), turn: 0 },
+  { position: new THREE.Vector3(0, 1.3, 5.8), target: new THREE.Vector3(0, 0.9, 0.3), turn: -Math.PI / 2 },
+  { position: new THREE.Vector3(0.9, 1.45, 4.3), target: new THREE.Vector3(0, 1.2, 1.7), turn: 0 },
+  { position: new THREE.Vector3(0, 1.3, 4.1), target: new THREE.Vector3(0, 1.15, 1.8), turn: 0 },
+]
+let framingIndex = 0
+let holdPose = false
+const WORLD_UP = new THREE.Vector3(0, 1, 0)
+const rotatedLookTarget = new THREE.Vector3()
+const lookTarget = CAMERA_FRAMINGS[0]!.target.clone()
+
 // Computed
 const currentModelInfo = computed(() => {
   for (const category of modelRegistry) {
@@ -447,7 +516,7 @@ function setupCameraControls(): () => void {
       VIEWER_CONFIG.HEIGHT_MIN,
       Math.min(VIEWER_CONFIG.HEIGHT_MAX, camera.position.y)
     )
-    camera.lookAt(0, 2, 0)
+    camera.lookAt(lookTarget)
   }
 
   function handleKeyDown(e: KeyboardEvent) {
@@ -461,7 +530,24 @@ function setupCameraControls(): () => void {
         VIEWER_CONFIG.INITIAL_POSITION.z
       )
       worldGroup.rotation.y = 0
-      camera.lookAt(0, 2, 0)
+      framingIndex = 0
+      lookTarget.copy(CAMERA_FRAMINGS[0]!.target)
+      camera.lookAt(lookTarget)
+    }
+
+    // P to hold the v2 guinea pig's head facing forward for inspection
+    if (e.key.toLowerCase() === 'p') {
+      holdPose = !holdPose
+    }
+
+    // C to cycle close-up framings (whole guinea pig, then face)
+    if (e.key.toLowerCase() === 'c') {
+      framingIndex = (framingIndex + 1) % CAMERA_FRAMINGS.length
+      const framing = CAMERA_FRAMINGS[framingIndex]!
+      camera.position.copy(framing.position)
+      worldGroup.rotation.y = framing.turn
+      lookTarget.copy(framing.target)
+      camera.lookAt(lookTarget)
     }
   }
 
@@ -522,7 +608,7 @@ function setupCameraControls(): () => void {
       camera.position.z -= deltaCenter.y * VIEWER_CONFIG.MOUSE_PAN_SPEED
 
       // Update camera look-at
-      camera.lookAt(0, 2, 0)
+      camera.lookAt(lookTarget)
 
       // Update previous values
       initialPinchDistance = currentDistance
@@ -690,8 +776,16 @@ function animate(time: number = 0) {
     updateGuineaPigAnimation(currentModel, false, deltaTime, false)
   }
 
-  // Update camera look-at
-  camera.lookAt(0, 2, 0)
+  // Models that animate themselves (v2 prototype)
+  const update = currentModel?.userData.update as ((dt: number) => void) | undefined
+  if (update) {
+    currentModel!.userData.holdPose = holdPose
+    update(deltaTime)
+  }
+
+  // Update camera look-at (target turns with the model so close-ups stay framed)
+  rotatedLookTarget.copy(lookTarget).applyAxisAngle(WORLD_UP, worldGroup?.rotation.y ?? 0)
+  camera.lookAt(rotatedLookTarget)
 
   pipeline.render()
 }
