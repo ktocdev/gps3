@@ -41,8 +41,8 @@ vec3 gpBendNormal(vec3 p, vec3 n) {
 }
 `
 
-/** Patch a standard material so its mesh follows the head bend */
-export function applyHeadBend(material: THREE.MeshStandardMaterial, uniforms: HeadBendUniforms): void {
+/** Patch a material so its mesh follows the head bend */
+export function applyHeadBend(material: THREE.Material, uniforms: HeadBendUniforms): void {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms)
     shader.vertexShader = shader.vertexShader
@@ -51,6 +51,39 @@ export function applyHeadBend(material: THREE.MeshStandardMaterial, uniforms: He
       .replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed = gpBendPoint(position);`)
   }
   material.customProgramCacheKey = () => 'gp-head-bend'
+}
+
+/**
+ * Normal material for the ambient-occlusion buffer (see OpaqueGTAOPass):
+ * the body as the AO should see it, following the head bend and inflated
+ * out to most of the fur's length, so contact darkening hugs the visible
+ * fur outline. The shells themselves stay out of the AO buffer.
+ */
+export function createFurVolumeNormalMaterial(uniforms: HeadBendUniforms, furLength: number): THREE.MeshNormalMaterial {
+  const material = new THREE.MeshNormalMaterial()
+  material.blending = THREE.NoBlending
+  const volumeUniforms = { uFurVolume: { value: furLength } }
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms, volumeUniforms)
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${HEAD_BEND_GLSL}\nattribute float furMask;\nuniform float uFurVolume;`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\nobjectNormal = gpBendNormal(position, objectNormal);`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed = gpBendPoint(position + normal * uFurVolume * furMask);`)
+  }
+  material.customProgramCacheKey = () => 'gp-fur-volume-normal'
+  return material
+}
+
+/**
+ * Shadow-map material that follows the head bend. Without it three.js
+ * renders the body's shadow with the default depth material, so the head's
+ * shadow stays pointing straight ahead while the head itself turns.
+ */
+export function createHeadBendDepthMaterial(uniforms: HeadBendUniforms): THREE.MeshDepthMaterial {
+  const material = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })
+  applyHeadBend(material, uniforms)
+  material.customProgramCacheKey = () => 'gp-head-bend-depth'
+  return material
 }
 
 export interface FurOptions {

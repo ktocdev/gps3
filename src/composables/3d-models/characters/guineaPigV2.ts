@@ -14,7 +14,14 @@ import {
   type Ellipsoid,
 } from './guineaPigBody'
 import { coatColorAt, strandSettings, type CoatSpec } from './guineaPigCoats'
-import { applyHeadBend, createFurMaterial, createHeadBendUniforms } from './shellFur'
+import { createBlobTexture } from '../../3d/rendering/contactShadows'
+import {
+  applyHeadBend,
+  createFurMaterial,
+  createFurVolumeNormalMaterial,
+  createHeadBendDepthMaterial,
+  createHeadBendUniforms,
+} from './shellFur'
 
 /**
  * Guinea pig v2 (prototype, model viewer only)
@@ -52,6 +59,9 @@ interface IdleState {
 }
 
 const EYE_RADIUS = 0.15
+/** Head contact shadow: distance in front of the neck pivot, and strength */
+const HEAD_SHADOW_REACH = 0.95
+const HEAD_SHADOW_OPACITY = 0.4
 const UP = new THREE.Vector3(0, 1, 0)
 
 function randomRange(min: number, max: number): number {
@@ -198,8 +208,10 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
     mask *= lerp(1, 0.55, smoothstep(p.z, 1.0, 1.5))
     mask *= lerp(1, 0.4, smoothstep(p.z, 1.8, 2.2))
     mask *= lerp(0.5, 1, smoothstep(p.y, 0.28, 0.55))
+    // The eyes must stand proud of the fur: if they sit in a well of
+    // full-length fur, grazing views show them through the gaps between strands
     for (const eye of eyeAnchors) {
-      mask *= lerp(0.15, 1, smoothstep(p.distanceTo(eye), EYE_RADIUS * 0.95, EYE_RADIUS * 1.35))
+      mask *= lerp(0.15, 1, smoothstep(p.distanceTo(eye), EYE_RADIUS * 1.0, EYE_RADIUS * 2.1))
     }
 
     // Snout tip: pink nose pad, a pink split down between the furry lip
@@ -242,6 +254,9 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
   body.name = 'body'
   body.castShadow = true
   body.receiveShadow = true
+  body.customDepthMaterial = createHeadBendDepthMaterial(bend)
+  // Ambient occlusion sees the head turn and the fur's outer surface
+  body.userData.aoMaterial = createFurVolumeNormalMaterial(bend, shellCount > 0 ? coat.furLength * 0.8 : 0)
   bodyGroup.add(body)
 
   if (shellCount > 0) {
@@ -257,6 +272,7 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
     fur.frustumCulled = false
     fur.receiveShadow = true
     fur.castShadow = false
+    fur.userData.aoExclude = true // the body's AO material stands in for the shells
     bodyGroup.add(fur)
   }
 
@@ -267,6 +283,30 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
   head.rotation.order = 'YXZ'
   bodyGroup.add(head)
   const toHead = (v: THREE.Vector3) => v.clone().sub(head.position)
+
+  // ---- Head contact shadow ----
+  // Scene contact shadows are a fixed blob under the body; when the head
+  // turns, the chin swings past its edge and leaves lit floor under the
+  // cheek. This blob tracks the head so the face always sits on shadow.
+  const headShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.5, 1.4).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({
+      map: createBlobTexture(),
+      color: 0x2a1d10,
+      transparent: true,
+      opacity: HEAD_SHADOW_OPACITY,
+      depthWrite: false,
+      toneMapped: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    }),
+  )
+  headShadow.name = 'head-contact-shadow'
+  headShadow.renderOrder = -1
+  headShadow.raycast = () => {} // never intercept clicks
+  root.add(headShadow)
+  const headShadowOffset = new THREE.Vector3()
   const normal = new THREE.Vector3()
 
   /** Group sitting on the surface at anchor, local +Z along the surface normal */
@@ -532,6 +572,17 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
     headEuler.set(state.pitch, state.yaw, 0, 'YXZ')
     headMatrix.makeRotationFromEuler(headEuler)
     bend.uHeadRot.value.setFromMatrix4(headMatrix)
+
+    // Keep the head's blob under the face, on the floor even while hopping
+    headShadowOffset.set(0, 0, HEAD_SHADOW_REACH).applyMatrix4(headMatrix)
+    headShadow.position.set(
+      NECK_PIVOT.x + headShadowOffset.x,
+      0.021 - root.position.y,
+      NECK_PIVOT.z + headShadowOffset.z,
+    )
+    headShadow.rotation.y = state.yaw
+    const lift = THREE.MathUtils.clamp(root.position.y / 1.5, 0, 1)
+    ;(headShadow.material as THREE.MeshBasicMaterial).opacity = HEAD_SHADOW_OPACITY * (1 - lift)
   }
 
   root.userData.update = update
