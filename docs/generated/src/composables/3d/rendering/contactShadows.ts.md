@@ -1,30 +1,39 @@
 ---
 source: src/composables/3d/rendering/contactShadows.ts
-source_hash: 51e5b4e1a0e4cc4293a4d26fd6b8e5d82446a9e9cc63e4fef0b01eb13d34d232
+source_hash: 8434862b1cf8c45694b1930782253860e53366bb2ad73750771e2365865fd6a9
 doc_class: generated-reference
 generated_by: anthropic/claude-sonnet-5
 ---
 
-# contactShadows.ts — soft blob contact shadows
+# contactShadows.ts
 
 `src/composables/3d/rendering/contactShadows.ts`
 
-> Provides a lightweight visual grounding cue for moving character models by rendering soft dark elliptical blobs beneath them, compensating for the thin bright gap left by directional shadow maps and working even on rendering tiers without ambient occlusion.
+> Provides soft blob-style contact shadows rendered under moving character models in the 3D scene, used to visually ground characters without relying on full ambient occlusion or directional shadow maps, so even low-tier rendering quality looks grounded.
 
-Exposes `createContactShadows(parent, options)` which builds a shared blob texture (radial gradient canvas), a shared plane geometry (rotated flat, translated forward by `forwardOffset`), and a shared base `MeshBasicMaterial` (transparent, no depth write, polygon-offset to avoid z-fighting with the floor).
+Exports a factory `createContactShadows(parent, options)` that manages a pool of blob meshes, one per tracked model, kept as siblings (not children) of the tracked models so they stay flush on the floor while the model's own position.y changes (e.g. hop/popcorn animations).
 
-It returns a `ContactShadows` object with `sync` and `dispose`.
+### Texture
+`createBlobTexture()` draws a 128x128 canvas radial gradient (black center fading to transparent edges) and returns it as a `THREE.CanvasTexture`, used as the blob's alpha/soft-edge map.
 
-- `sync(models: Map<string, THREE.Object3D>)`: reconciles an internal `blobs` Map keyed by model id against the given `models` map. Removes blobs whose model id is no longer present (removes mesh from `parent`, deletes from map). For each current model, lazily creates a blob mesh (sharing geometry, but cloning the material per-model so opacity can vary independently) if none exists yet; sets `blob.raycast = () => {}` so it never intercepts pointer events, and `renderOrder = -1`. On every sync call it updates each blob's position (x/z from model, fixed y = `BLOB_Y` = 0.02), rotation.y to match the model, visibility to match `model.visible`, and computes a `lift` factor from `model.position.y` normalized against `FADE_HEIGHT` (2.5), clamped to [0,1]. Lift shrinks blob scale (down to 65% at max lift) and fades per-blob opacity (down to 30% of base opacity at max lift) — this is how a jumping/popcorning model's shadow shrinks and fades as it rises.
-- `dispose()`: removes all blobs from parent, disposes each blob's cloned material, then disposes the shared geometry, base material, and texture.
+### Shared geometry/material
+A single `PlaneGeometry` is built from `options.width`/`options.length`, rotated flat (-90° X) and translated forward by `options.forwardOffset`. A shared `MeshBasicMaterial` (transparent, dark brown color 0x2a1d10, no depth write, polygon offset to avoid z-fighting with the ground) is created as a template; each blob mesh gets its own **cloned** material instance so opacity can vary independently per model.
 
-Blobs are added as children of the `parent` object passed in (siblings of tracked models, not children of them), so their position must be explicitly synced each frame rather than inheriting transforms.
+### sync(models)
+Called per frame/update with a `Map<id, THREE.Object3D>` of tracked models. It:
+- Removes and disposes blobs whose model id no longer exists in the map.
+- Creates a new blob mesh (shared geometry, cloned material) for any new model id, adding it to `parent`, naming it `'contact-shadow'`, setting `renderOrder = -1`, and disabling raycasting (`raycast = () => {}`) so blobs never intercept clicks.
+- For each existing/new blob: computes a `lift` value (0–1) based on model.position.y relative to `FADE_HEIGHT` (2.5), positions the blob at the model's x/z at fixed height `BLOB_Y` (0.02), matches the model's y-rotation, shrinks scale by up to 35% and fades opacity by up to 70% as lift increases (simulating the shadow shrinking/fading as the character rises off the ground). Visibility mirrors the model's visibility.
+
+### dispose()
+Removes all blobs from parent, disposes their cloned materials, clears the map, and disposes the shared geometry, template material, and texture.
 
 ## Exports
 
-- **ContactShadowOptions** (type) — `interface ContactShadowOptions { width: number; length: number; forwardOffset: number; opacity: number }`: Configuration for blob size (width/length), forward offset along local +Z, and ground-level opacity.
-- **ContactShadows** (type) — `interface ContactShadows { sync: (models: Map<string, THREE.Object3D>) => void; dispose: () => void }`: Handle returned by createContactShadows exposing per-frame sync and cleanup.
-- **createContactShadows** (function) — `function createContactShadows(parent: THREE.Object3D, options: ContactShadowOptions): ContactShadows`: Factory that builds shared texture/geometry/material resources and returns a ContactShadows controller that manages one blob mesh per tracked model under `parent`.
+- **ContactShadowOptions** (type) — `interface ContactShadowOptions { width: number; length: number; forwardOffset: number; opacity: number }`: Configuration for blob shadow geometry/appearance: width (x), length (z), forwardOffset (local +Z center offset), and base opacity when grounded.
+- **ContactShadows** (type) — `interface ContactShadows { sync: (models: Map<string, THREE.Object3D>) => void; dispose: () => void }`: Public interface returned by createContactShadows for updating and tearing down blob shadows.
+- **createBlobTexture** (function) — `createBlobTexture(): THREE.CanvasTexture`: Generates a 128x128 canvas radial-gradient texture used as the soft falloff alpha map for shadow blobs.
+- **createContactShadows** (function) — `createContactShadows(parent: THREE.Object3D, options: ContactShadowOptions): ContactShadows`: Factory that creates a manager for per-model contact shadow blob meshes, added as siblings under `parent`. Returns `sync` (reconciles blob meshes to match a models map, updating position/rotation/scale/opacity based on model height) and `dispose` (cleans up all meshes, materials, geometry, and texture).
 
 ## Internal dependencies
 
@@ -32,7 +41,7 @@ Blobs are added as children of the `parent` object passed in (siblings of tracke
 
 ## Notes
 
-- Blob meshes must be added to a `parent` object that is a sibling container of the tracked models, not a child of them, otherwise position syncing logic (which copies world-relative local position directly) would double-apply transforms.
-- `sync` must be called every frame (or on each relevant update) to keep blob position/scale/opacity current since blobs are not parented to their models.
-- Each blob clones the base material (not the geometry) so opacity can differ per model; `dispose` must be called to avoid leaking cloned materials, shared geometry/material, and the canvas texture.
-- blob.raycast is overridden to a no-op specifically to prevent shadows from blocking pointer/click interactions with the scene.
+- Blobs must be added as siblings of tracked models (not children), otherwise vertical position offsets (hopping) would also move/scale the shadow incorrectly relative to the ground.
+- Each blob clones the shared material so per-model opacity fading works independently; the template material itself is also disposed on cleanup.
+- raycast is overridden to a no-op on each blob mesh so shadows never block pointer interaction/picking.
+- sync() must be called with the full current models map each time; any id missing from the map causes its blob to be removed and disposed immediately.

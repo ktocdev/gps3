@@ -1,6 +1,6 @@
 ---
 source: src/composables/3d/viewer/useModelViewer.ts
-source_hash: dda6d47d0109c0718d0976782707173686b8c0efe6a876d7bc63bf77348fd254
+source_hash: 655bc23034e0142aa5ee1733b49de8e5a4b0a5a6f87c6810aeb82f75c9a2b194
 doc_class: generated-reference
 generated_by: anthropic/claude-sonnet-5
 ---
@@ -9,41 +9,57 @@ generated_by: anthropic/claude-sonnet-5
 
 `src/composables/3d/viewer/useModelViewer.ts`
 
-> Encapsulates the entire Three.js scene/camera/controls lifecycle and reactive settings behind the 3D model viewer, exposing a UI-agnostic engine (orbit camera, view presets, display toggles, snapshot export, and URL-shareable view state) that the Vue viewer component binds to.
+> Provides the UI-agnostic engine driving the 3D model viewer page: owns the Three.js scene, camera/orbit controls, model loading/switching, display toggles, view presets, snapshot export, and URL-shareable view state, exposing a reactive settings object and imperative actions for a Vue component to bind to.
 
-`useModelViewer(canvasRef)` builds a `reactive` `ViewerSettings` object (model id, focus target, camera azimuth/elevation/distance/fov, quality preset, background, visibility toggles, animation/turntable flags) plus `focusOptions` and `currentModel` refs. Internally it holds non-reactive module-scope-like closures over THREE objects (scene, camera, OrbitControls, RenderPipeline, LightingRig, model group, ground/grid/axes/bounds helpers) created in `init()`.
+## State
+`useModelViewer(canvasRef)` creates a `reactive` `ViewerSettings` object (model id, focus target, azimuth/elevation/distance/fov, quality, background, and various display toggles like showGround/showGrid/showAxes/showBounds/wireframe/showFur/shadows/animate/holdPose/turntable). It also exposes `focusOptions` (ref of selectable focus targets for the current model) and `currentModel` (shallowRef of the loaded `ModelDefinition`).
 
-Camera math: `resolveFocus()` picks either a named focus point on the model or the whole model's bounding sphere/box; `fitDistance`/`fitBoxDistance` compute distance to frame that target given FOV, with box fitting being tighter (checks all 8 corners against camera-space axes). `applyOrbit()` converts azimuth/elevation/distance settings into camera position via spherical offset from `controls.target`; `syncFromCamera()` does the inverse when the user mouse-orbits (guarded by `syncingFromCamera` flag to avoid feedback loops with watchers). `frame()` re-targets and re-fits distance for the current focus; `framedFocus` tracks the last focused target to avoid redundant re-framing.
+Internally it holds module-closure (not reactive) references to the THREE.Scene, PerspectiveCamera, OrbitControls, RenderPipeline, LightingRig, loaded model Group, ground/grid/axes/bounds helpers, contact-shadow layer, ResizeObserver and animation frame id.
 
-`loadModel(id, {keepView})` disposes the previous model's geometries/materials, instantiates the new one via its registry `factory()`, repositions it, rebuilds `focusOptions`, applies display toggles, updates bounds helper, and either keeps the current camera target or calls `frame()`. `setView(id)` applies a named `ViewPreset` angle; `setFov()` rescales distance to preserve apparent size; `resetView()` resets focus/fov/view. Display helpers (`applyModelDisplay`, `updateBounds`, `applyBackground`, `applyHelpers`) react to toggle changes via `watch()` calls at the bottom (some `flush: 'sync'` to cooperate with the camera-sync guard). `saveSnapshot()` renders once and triggers a PNG download named from model/focus/angle. `init()` builds the scene, ground/grid/axes, OrbitControls (with damping, zoomToCursor, turntable-cancel-on-drag), ResizeObserver, applies initial view state (possibly from URL), starts `animate()` loop (drives model animation callbacks, turntable auto-rotate, controls damping, pipeline render), and exposes a dev-only `window.__modelViewer` debug handle. `dispose()` tears everything down. Module also exports `viewStateToQuery`/`queryToViewState` to serialize/deserialize `ViewState` to/from short URL query keys for shareable links.
+## Camera math
+`resolveFocus()` picks either a named focus point on the model or the whole model's bounding sphere/box. `fitDistance`/`fitBoxDistance` compute camera distance to frame a sphere or a box tightly from the current azimuth/elevation/fov. `applyOrbit()` positions the camera from settings; `syncFromCamera()` reverse-computes azimuth/elevation/distance from camera position after manual orbiting (guarded by `syncingFromCamera` flag to avoid feedback loops). `frame()` re-targets and fits the current focus; `framedFocus` tracks the last-framed focus so focus-change watchers don't double-frame.
+
+## Model lifecycle
+`loadModel(id, {keepView})` disposes the old model, instantiates the new one via its `ModelDefinition.factory()`, positions/rotates it, rebuilds `focusOptions`, reapplies display/helpers/bounds/contact-shadow, then either keeps the current view or calls `frame()`. `disposeObject` deep-disposes geometries/materials.
+
+## Display & helpers
+`applyModelDisplay` toggles fur visibility and wireframe; `updateBounds` manages a `Box3Helper`; `updateContactShadow` builds a soft shadow blob sized from shadow-casting meshes; `applyBackground` swaps sky vs solid color; `applyHelpers` syncs ground/grid/axes/shadow visibility.
+
+## Lifecycle & watchers
+`init(initial)` builds the scene (ground, grid, axes, contact layer, OrbitControls, resize observer), applies initial URL-provided view state, loads the initial model, starts `animate()` (drives model animation callbacks, turntable auto-rotate, and render). `dispose()` tears everything down. Several `watch`ers (some `flush: 'sync'`) push settings changes (orbit, fov, focus, quality, background, helpers, display, bounds) into the scene.
+
+## URL state
+`getViewState()`, `viewStateToQuery()` and `queryToViewState()` convert the shareable subset of settings to/from short query-string keys (model, focus, az, el, dist, fov), with clamping/validation on parse.
 
 ## Exports
 
-- **useModelViewer** (composable) — `function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>): { settings, focusOptions, currentModel, init, dispose, loadModel, setView, setFov, frame, resetView, saveSnapshot, getViewState }`: Main composable managing the Three.js scene lifecycle, reactive viewer settings, camera orbiting/framing, model loading/disposal, display toggles, snapshot export, and view-state retrieval.
-- **VIEW_PRESETS** (constant) — `ViewPreset[]`: List of named camera angle presets (front, ¾ front, left, right, back, ¾ back, top, under) each with azimuth/elevation and a keyboard shortcut key.
-- **ViewPresetId** (type) — `'front'|'three-quarter'|'left'|'right'|'back'|'three-quarter-back'|'top'|'under'`: Union of valid view preset identifiers.
-- **ViewPreset** (type) — `interface { id, label, azimuth, elevation, key }`: Shape of a camera view preset entry.
-- **ViewerBackground** (type) — `'sky' | 'light' | 'dark'`: Allowed background modes for the scene.
-- **ViewState** (type) — `interface { model, focus, azimuth, elevation, distance, fov }`: Serializable subset of viewer settings that can be shared/restored via URL.
-- **ViewerSettings** (type) — `interface extends ViewState { quality, background, showGround, showGrid, showAxes, showBounds, wireframe, showFur, shadows, animate, holdPose, turntable, turntableSpeed }`: Full reactive settings object used by the composable, superset of ViewState with display/quality/animation toggles.
-- **WHOLE_MODEL_FOCUS** (constant) — `string = 'model'`: Sentinel focus value meaning 'frame the whole model' rather than a named focus point.
-- **viewStateToQuery** (function) — `function viewStateToQuery(state: ViewState): Record<string, string>`: Converts a ViewState into short URL query-string key/value pairs (omitting focus when it equals WHOLE_MODEL_FOCUS).
-- **queryToViewState** (function) — `function queryToViewState(query: Record<string, unknown>): Partial<ViewState>`: Parses URL query parameters back into a partial ViewState, clamping elevation/fov and validating numeric fields.
+- **useModelViewer** (composable) — `function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>): { settings, focusOptions, currentModel, init, dispose, loadModel, setView, setFov, frame, resetView, saveSnapshot, getViewState }`: Main composable. settings is a reactive ViewerSettings; init(initial?: Partial<ViewState>) builds the Three.js scene and starts rendering; dispose() tears it down; loadModel(id, {keepView?}) swaps the active model; setView(id: ViewPresetId) jumps to a preset angle; setFov(fov) changes lens while preserving apparent size; frame() re-fits the camera on current focus; resetView() restores default view; saveSnapshot() downloads a PNG of the current frame; getViewState() returns the shareable ViewState subset.
+- **ViewPresetId** (type) — `type ViewPresetId = 'front'|'three-quarter'|'left'|'right'|'back'|'three-quarter-back'|'top'|'under'`: Identifiers for the fixed camera view presets.
+- **ViewPreset** (type) — `interface ViewPreset { id, label, azimuth, elevation, key }`: Shape of a camera preset entry including keyboard shortcut key.
+- **VIEW_PRESETS** (constant) — `const VIEW_PRESETS: ViewPreset[]`: Array of 8 built-in camera view presets (front, three-quarter, left, right, back, three-quarter-back, top, under) with azimuth/elevation and keyboard shortcuts.
+- **ViewerBackground** (type) — `type ViewerBackground = 'sky' | 'light' | 'dark'`: Allowed background modes for the scene.
+- **ViewState** (type) — `interface ViewState { model, focus, azimuth, elevation, distance, fov }`: Serializable subset of viewer settings suitable for URL sharing.
+- **ViewerSettings** (type) — `interface ViewerSettings extends ViewState { quality, background, showGround, showGrid, showAxes, showBounds, wireframe, showFur, shadows, animate, holdPose, turntable, turntableSpeed }`: Full reactive settings shape driving the viewer, superset of ViewState with display/quality toggles.
+- **WHOLE_MODEL_FOCUS** (constant) — `const WHOLE_MODEL_FOCUS = 'model'`: Sentinel focus value meaning 'frame the whole model' rather than a named focus point.
+- **viewStateToQuery** (function) — `function viewStateToQuery(state: ViewState): Record<string, string>`: Converts a ViewState into short URL query-string key/value pairs (model, focus, az, el, dist, fov), omitting focus when it equals WHOLE_MODEL_FOCUS.
+- **queryToViewState** (function) — `function queryToViewState(query: Record<string, unknown>): Partial<ViewState>`: Parses short query-string keys back into a Partial<ViewState>, clamping elevation to [-89,89] and fov to [10,75], ignoring invalid/missing values.
 
 ## Internal dependencies
 
 - `three`
 - `three/examples/jsm/controls/OrbitControls.js`
-- `vue`
 - `../rendering/renderPipeline`
 - `../rendering/lightingRig`
+- `../rendering/contactShadows`
 - `../rendering/renderQuality`
 - `./modelRegistry`
 
 ## Notes
 
-- syncingFromCamera flag must be respected: camera-driven settings updates (from OrbitControls 'change') are read via syncFromCamera, and the azimuth/elevation/distance/fov watchers (flush:'sync') must not re-apply those values back to the camera or an infinite feedback loop/jitter would occur.
-- framedFocus tracks the last focus actually framed; the settings.focus watcher only calls frame() when focus changed since the last frame, so code paths that set settings.focus without updating framedFocus (if any were added) would cause unwanted re-framing or missed re-framing.
-- loadModel disposes the previous model's geometries and materials directly (not reactive-safe); calling it concurrently with unmounted canvas/scene is guarded only by `if (!scene) return`.
-- init() must be called after canvasRef is populated (checks canvas truthiness and silently returns otherwise) and dispose() must be called to avoid leaking the ResizeObserver/animation frame/GPU resources.
-- Dev-only `window.__modelViewer` global is attached in DEV builds for debugging and is not cleaned up in dispose().
+- Not a Pinia/Vue store; it's a factory function returning a bag of reactive state + methods, intended to be instantiated once per viewer component instance and manually disposed via dispose().
+- Relies on closures over non-reactive module-local THREE.js objects (scene, camera, controls, etc.); these are null until init() runs, and most functions no-op if called before init or after dispose.
+- syncingFromCamera flag is essential to prevent an infinite feedback loop between OrbitControls 'change' events (syncFromCamera) and the azimuth/elevation/distance watchers (applyOrbit); watchers use flush: 'sync' specifically to keep this guard valid.
+- framedFocus tracks the last focus the camera was explicitly framed on so that programmatic focus restores (URL load, loadModel with keepView) don't trigger a redundant frame() via the settings.focus watcher.
+- Dev-only side effect: attaches a window.__modelViewer debug handle when import.meta.env.DEV is true.
+- saveSnapshot() calls pipeline.render() synchronously before toDataURL to avoid capturing a cleared buffer — ordering matters.
+- Contact shadow sizing skips models whose solid (shadow-casting) bounding box bottom sits above y=0.35, assuming such models aren't 'grounded'.
