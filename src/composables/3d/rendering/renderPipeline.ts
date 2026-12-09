@@ -17,9 +17,16 @@ import { RENDER_QUALITY_PRESETS, type RenderQuality } from './renderQuality'
  */
 
 /**
- * GTAO that ignores transparent meshes (clouds, glass, water, selection rings,
- * contact-shadow decals). Otherwise they write into the AO depth/normal buffer
- * and smudge dark halos onto whatever is behind them.
+ * GTAO with two extensions to how meshes enter its depth/normal buffer:
+ *
+ * - Transparent meshes (clouds, glass, water, selection rings, contact-shadow
+ *   decals) are left out, as are meshes with `userData.aoExclude`. Otherwise
+ *   they smudge dark halos onto whatever is behind them.
+ * - A mesh can set `userData.aoMaterial` to draw itself with its own normal
+ *   material. Meshes deformed in a vertex shader (the guinea pig's head turn,
+ *   its shell fur) need this: the stock pass draws everything with one plain
+ *   MeshNormalMaterial, so the AO would come from the undeformed shape and
+ *   stay put while the visible model moves.
  */
 class OpaqueGTAOPass extends GTAOPass {
   _overrideVisibility(): void {
@@ -31,11 +38,59 @@ class OpaqueGTAOPass extends GTAOPass {
       const isTransparent = Array.isArray(material)
         ? material.some(m => m.transparent)
         : !!material?.transparent
-      if (isLineOrPoints || isTransparent) {
+      if (isLineOrPoints || isTransparent || object.userData.aoExclude) {
         object.visible = false
         cache.push(object)
       }
     })
+  }
+
+  _renderOverride(
+    renderer: THREE.WebGLRenderer,
+    overrideMaterial: THREE.Material & { clearColor?: number; clearAlpha?: number },
+    renderTarget: THREE.WebGLRenderTarget,
+    clearColor?: number,
+    clearAlpha?: number,
+  ): void {
+    let hasCustom = false
+    if (overrideMaterial === this.normalMaterial) {
+      this.scene.traverse((object) => {
+        if (object.visible && object.userData.aoMaterial) hasCustom = true
+      })
+    }
+    if (!hasCustom) {
+      const base = GTAOPass.prototype as unknown as { _renderOverride: OpaqueGTAOPass['_renderOverride'] }
+      base._renderOverride.call(this, renderer, overrideMaterial, renderTarget, clearColor, clearAlpha)
+      return
+    }
+
+    // A scene.overrideMaterial would replace every mesh's material, so swap
+    // them one by one instead: the mesh's own AO material, or the stock one
+    const swaps: Array<[THREE.Mesh, THREE.Mesh['material']]> = []
+    this.scene.traverse((object) => {
+      const mesh = object as THREE.Mesh
+      if (!mesh.isMesh) return
+      swaps.push([mesh, mesh.material])
+      mesh.material = (mesh.userData.aoMaterial as THREE.Material | undefined) ?? overrideMaterial
+    })
+
+    const originalClearColor = renderer.getClearColor(new THREE.Color())
+    const originalClearAlpha = renderer.getClearAlpha()
+    const originalAutoClear = renderer.autoClear
+    renderer.setRenderTarget(renderTarget)
+    renderer.autoClear = false
+    const color = overrideMaterial.clearColor ?? clearColor
+    if (color !== undefined && color !== null) {
+      renderer.setClearColor(color)
+      renderer.setClearAlpha(overrideMaterial.clearAlpha ?? clearAlpha ?? 0)
+      renderer.clear()
+    }
+    renderer.render(this.scene, this.camera)
+
+    for (const [mesh, material] of swaps) mesh.material = material
+    renderer.autoClear = originalAutoClear
+    renderer.setClearColor(originalClearColor)
+    renderer.setClearAlpha(originalClearAlpha)
   }
 }
 

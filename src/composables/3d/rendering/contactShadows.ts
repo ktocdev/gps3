@@ -32,7 +32,8 @@ export interface ContactShadows {
 const BLOB_Y = 0.02
 const FADE_HEIGHT = 2.5
 
-function createBlobTexture(): THREE.CanvasTexture {
+/** Soft radial falloff used for contact shadow blobs */
+export function createBlobTexture(): THREE.CanvasTexture {
   const size = 128
   const canvas = document.createElement('canvas')
   canvas.width = size

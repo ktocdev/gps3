@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { reactive, ref, shallowRef, watch, type Ref } from 'vue'
 import { createRenderPipeline, type RenderPipeline } from '../rendering/renderPipeline'
 import { createLightingRig, type LightingRig } from '../rendering/lightingRig'
+import { createContactShadows, type ContactShadows } from '../rendering/contactShadows'
 import { RENDER_QUALITY_PRESETS, type RenderQuality } from '../rendering/renderQuality'
 import { DEFAULT_MODEL_ID, findModel, type FocusPoint, type ModelDefinition } from './modelRegistry'
 
@@ -124,6 +125,8 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
   let grid: THREE.GridHelper | null = null
   let axes: THREE.AxesHelper | null = null
   let bounds: THREE.Box3Helper | null = null
+  let contactLayer: THREE.Group | null = null
+  let contactShadow: ContactShadows | null = null
   let skyBackground: THREE.Scene['background'] = null
   let frameId: number | null = null
   let lastTime = 0
@@ -272,7 +275,12 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
       if (child instanceof THREE.Mesh) {
         child.geometry.dispose()
         const materials = Array.isArray(child.material) ? child.material : [child.material]
-        materials.forEach(material => material.dispose())
+        materials.forEach(material => {
+          ;(material as THREE.MeshBasicMaterial).map?.dispose()
+          material.dispose()
+        })
+        child.customDepthMaterial?.dispose()
+        ;(child.userData.aoMaterial as THREE.Material | undefined)?.dispose()
       }
     })
   }
@@ -304,7 +312,9 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
     if (!focusOptions.value.some(o => o.value === settings.focus)) settings.focus = WHOLE_MODEL_FOCUS
 
     applyModelDisplay()
+    applyHelpers()
     updateBounds()
+    updateContactShadow()
     if (keepView && controls) {
       framedFocus = settings.focus
       controls.target.copy(resolveFocus().target)
@@ -341,6 +351,32 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
     }
   }
 
+  /**
+   * Soft blob under grounded models, as in the game. The sun's shadow map
+   * alone leaves a lit gap where a body sits just above the floor.
+   */
+  function updateContactShadow() {
+    contactShadow?.dispose()
+    contactShadow = null
+    if (!contactLayer || !model) return
+    // Size it from the solid parts (shadow casters), not whiskers or fur tips
+    const box = new THREE.Box3()
+    model.updateMatrixWorld(true)
+    model.traverse(child => {
+      if (child instanceof THREE.Mesh && child.castShadow && child.visible) box.expandByObject(child)
+    })
+    if (box.isEmpty() || box.min.y > 0.35) return
+    const size = box.getSize(new THREE.Vector3())
+    const center = box.getCenter(new THREE.Vector3())
+    contactShadow = createContactShadows(contactLayer, {
+      width: size.x * 1.15,
+      length: size.z * 1.05,
+      forwardOffset: center.z - model.position.z,
+      opacity: 0.5,
+    })
+    contactShadow.sync(new Map([['model', model]]))
+  }
+
   function applyBackground() {
     if (!scene) return
     scene.background = settings.background === 'sky'
@@ -353,6 +389,11 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
     if (grid) grid.visible = settings.showGrid
     if (axes) axes.visible = settings.showAxes
     if (lighting) lighting.sun.castShadow = settings.shadows
+    if (contactLayer) contactLayer.visible = settings.shadows && settings.showGround
+    // Models may carry their own contact blobs (e.g. the guinea pig's head)
+    model?.traverse(child => {
+      if (child.name.endsWith('contact-shadow')) child.visible = settings.shadows && settings.showGround
+    })
   }
 
   // ---------- Snapshot ----------
@@ -410,6 +451,9 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
     grid.position.y = 0.005
     scene.add(grid)
 
+    contactLayer = new THREE.Group()
+    scene.add(contactLayer)
+
     axes = new THREE.AxesHelper(2.5)
     axes.position.y = 0.01
     scene.add(axes)
@@ -456,6 +500,7 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
         get camera() { return camera },
         get controls() { return controls },
         get model() { return model },
+        get renderer() { return pipeline?.renderer },
         settings,
       }
     }
@@ -488,6 +533,7 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
     resizeObserver?.disconnect()
     controls?.dispose()
     if (model) disposeObject(model)
+    contactShadow?.dispose()
     bounds?.dispose()
     grid?.dispose()
     axes?.dispose()
@@ -495,7 +541,8 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
     ;(ground?.material as THREE.Material | undefined)?.dispose()
     lighting?.dispose()
     pipeline?.dispose()
-    scene = camera = controls = pipeline = lighting = model = null
+    scene = camera = controls = pipeline = lighting = model = contactLayer = null
+    contactShadow = null
   }
 
   // ---------- Settings → scene ----------
