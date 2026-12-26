@@ -71,6 +71,9 @@ export interface ViewerSettings extends ViewState {
   shadows: boolean
   animate: boolean
   holdPose: boolean
+  walking: boolean
+  /** Model units per second */
+  walkSpeed: number
   turntable: boolean
   turntableSpeed: number
 }
@@ -83,6 +86,8 @@ const BACKGROUND_COLORS: Record<Exclude<ViewerBackground, 'sky'>, number> = {
 }
 
 const GROUND_RADIUS = 8
+/** Pebbles on the floor, scrolled past while a model walks */
+const PEBBLE_COUNT = 140
 const FRAME_MARGIN = 1.15
 /** Box fits are exact at the corners, which rounded models never fill */
 const BOX_FRAME_MARGIN = 1.0
@@ -107,6 +112,8 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
     shadows: true,
     animate: true,
     holdPose: false,
+    walking: false,
+    walkSpeed: 1.2,
     turntable: false,
     turntableSpeed: 2,
   })
@@ -114,6 +121,8 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
   /** Focus targets offered for the current model ("Whole model" plus its own) */
   const focusOptions = ref<Array<{ value: string; label: string }>>([])
   const currentModel = shallowRef<ModelDefinition | undefined>(undefined)
+  /** Whether the current model has a walk cycle */
+  const canWalk = ref(false)
 
   let scene: THREE.Scene | null = null
   let camera: THREE.PerspectiveCamera | null = null
@@ -123,6 +132,9 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
   let model: THREE.Group | null = null
   let ground: THREE.Mesh | null = null
   let grid: THREE.GridHelper | null = null
+  let pebbles: THREE.InstancedMesh | null = null
+  /** Distance walked so far; the floor scrolls back by this much */
+  let walked = 0
   let axes: THREE.AxesHelper | null = null
   let bounds: THREE.Box3Helper | null = null
   let contactLayer: THREE.Group | null = null
@@ -308,6 +320,7 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
     scene.add(model)
     currentModel.value = definition
     settings.model = definition.id
+    canWalk.value = model.userData.walkSpeed !== undefined
 
     focusOptions.value = [
       { value: WHOLE_MODEL_FOCUS, label: 'Whole model' },
@@ -412,6 +425,46 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
     })
   }
 
+  // ---------- Walking floor ----------
+
+  /** Small stones to judge foot planting against, shown while walking */
+  function createPebbles(): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.035, 8, 5).scale(1, 0.35, 1),
+      new THREE.MeshStandardMaterial({ color: 0x6f8f66, roughness: 0.95 }),
+      PEBBLE_COUNT,
+    )
+    mesh.frustumCulled = false
+    mesh.receiveShadow = true
+    mesh.userData.aoExclude = true
+    mesh.userData.spots = Array.from({ length: PEBBLE_COUNT }, () => ({
+      x: (Math.random() * 2 - 1) * GROUND_RADIUS * 0.7,
+      z: Math.random(),
+      size: 0.6 + Math.random() * 0.9,
+    }))
+    return mesh
+  }
+
+  /** Move the floor back under the walking model */
+  function scrollFloor(distance: number) {
+    walked += distance
+    // Grid lines are one unit apart, so wrapping by a unit is invisible
+    if (grid) grid.position.z = -(walked % 1)
+    if (!pebbles) return
+    pebbles.visible = settings.showGround && canWalk.value && settings.walking
+    if (!pebbles.visible) return
+    const matrix = new THREE.Matrix4()
+    const spots = pebbles.userData.spots as Array<{ x: number; z: number; size: number }>
+    spots.forEach((spot, index) => {
+      // Each stone loops along its own chord of the round floor
+      const half = Math.sqrt(GROUND_RADIUS ** 2 - spot.x ** 2) - 0.1
+      const z = half - ((walked + spot.z * half * 2) % (half * 2))
+      matrix.makeScale(spot.size, spot.size, spot.size).setPosition(spot.x, 0.005, z)
+      pebbles!.setMatrixAt(index, matrix)
+    })
+    pebbles.instanceMatrix.needsUpdate = true
+  }
+
   // ---------- Snapshot ----------
 
   /** Render the current frame and download it as a PNG */
@@ -466,6 +519,9 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
     grid = new THREE.GridHelper(GROUND_RADIUS * 2, GROUND_RADIUS * 2, 0x666666, 0x444444)
     grid.position.y = 0.005
     scene.add(grid)
+
+    pebbles = createPebbles()
+    scene.add(pebbles)
 
     contactLayer = new THREE.Group()
     scene.add(contactLayer)
@@ -535,9 +591,11 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
 
     if (model && settings.animate) {
       model.userData.holdPose = settings.holdPose
+      if (canWalk.value) model.userData.walkSpeed = settings.walking ? settings.walkSpeed : 0
       const update = model.userData.update as ((dt: number) => void) | undefined
       if (update) update(delta)
       else currentModel.value?.animate?.(model, delta)
+      scrollFloor(((model.userData.travelSpeed as number | undefined) ?? 0) * delta)
     }
 
     controls.autoRotate = settings.turntable
@@ -556,12 +614,16 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
     bounds?.dispose()
     grid?.dispose()
     axes?.dispose()
+    pebbles?.geometry.dispose()
+    ;(pebbles?.material as THREE.Material | undefined)?.dispose()
+    pebbles?.dispose()
     ground?.geometry.dispose()
     ;(ground?.material as THREE.Material | undefined)?.dispose()
     lighting?.dispose()
     pipeline?.dispose()
     scene = camera = controls = pipeline = lighting = model = contactLayer = null
     contactShadow = null
+    pebbles = null
   }
 
   // ---------- Settings → scene ----------
@@ -593,6 +655,7 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
     settings,
     focusOptions,
     currentModel,
+    canWalk,
     init,
     dispose,
     loadModel,

@@ -14,6 +14,7 @@ import {
   type Ellipsoid,
 } from './guineaPigBody'
 import { coatColorAt, strandSettings, type CoatSpec } from './guineaPigCoats'
+import { createWalkCycle, type WalkLeg } from './guineaPigWalk'
 import { createBlobTexture } from '../../3d/rendering/contactShadows'
 import {
   applyHeadBend,
@@ -33,7 +34,9 @@ import {
  * claws. A small idle "life" loop handles breathing,
  * blinking, nose wiggles, ear twitches and head look-arounds.
  *
- * Call model.userData.update(deltaSeconds) every frame.
+ * Call model.userData.update(deltaSeconds) every frame. Set
+ * model.userData.walkSpeed (model units per second) to make it walk on the
+ * spot; whoever moves the model reads the eased speed from travelSpeed.
  */
 
 export interface GuineaPigV2Options {
@@ -453,6 +456,11 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
   })
 
   // ---- Legs and feet ----
+  // Kept out of the body group so planted feet don't bob and sway with it
+  const legsGroup = new THREE.Group()
+  legsGroup.name = 'legs'
+  root.add(legsGroup)
+  const walkLegs: WalkLeg[] = []
   const hindSkinColor = new THREE.Color(coat.hindSkin ?? coat.skin)
   const hindSkinMaterial = new THREE.MeshStandardMaterial({ color: hindSkinColor, roughness: 0.45 })
   const legMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 })
@@ -460,7 +468,7 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
   const clawGeometry = new THREE.ConeGeometry(0.013, 0.04, 6)
 
   /** Tapered leg, fur-colored at the top fading to skin at the ankle */
-  function addLeg(top: THREE.Vector3, bottom: THREE.Vector3, rTop: number, rBottom: number, skin: THREE.Color) {
+  function addLeg(top: THREE.Vector3, bottom: THREE.Vector3, rTop: number, rBottom: number, skin: THREE.Color): THREE.Mesh {
     const length = top.distanceTo(bottom)
     const legGeometry = new THREE.CylinderGeometry(rTop, rBottom, length, 12, 4)
     const topColor = coatColorAt(coat, top, new THREE.Color())
@@ -476,15 +484,17 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
     const leg = new THREE.Mesh(legGeometry, legMaterial)
     placeAlong(leg, bottom, top)
     leg.castShadow = true
-    bodyGroup.add(leg)
+    legsGroup.add(leg)
+    return leg
   }
 
   /** Foot with a palm and splayed toes ending in small claws */
-  function addFoot(at: THREE.Vector3, yaw: number, toeAngles: number[], toeLength: number, palmLength: number, material: THREE.Material) {
+  function addFoot(at: THREE.Vector3, yaw: number, toeAngles: number[], toeLength: number, palmLength: number, material: THREE.Material): THREE.Group {
     const foot = new THREE.Group()
     foot.position.copy(at)
+    foot.rotation.order = 'YXZ' // pitch about the foot's own ankle, then splay
     foot.rotation.y = yaw
-    bodyGroup.add(foot)
+    legsGroup.add(foot)
 
     const palm = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 10), material)
     palm.scale.set(1, 0.42, palmLength)
@@ -508,16 +518,36 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
       claw.position.set(0, -0.02, toeLength + 0.045)
       toe.add(claw)
     }
+    return foot
+  }
+
+  /** Rounded joint that hides the leg's cut end as it swings over the foot */
+  function addAnkle(foot: THREE.Group, at: THREE.Vector3, radius: number, material: THREE.Material) {
+    const ankle = new THREE.Mesh(new THREE.SphereGeometry(radius, 14, 10), material)
+    ankle.position.copy(at).sub(foot.position).applyAxisAngle(UP, -foot.rotation.y)
+    ankle.castShadow = true
+    foot.add(ankle)
   }
 
   for (const side of [1, -1]) {
     // Front: slim legs under the chest, four splayed toes
-    addLeg(new THREE.Vector3(side * 0.42, 0.45, 0.78), new THREE.Vector3(side * 0.44, 0.07, 0.86), 0.15, 0.085, skinColor)
-    addFoot(new THREE.Vector3(side * 0.45, 0.035, 0.9), side * 0.15, [-0.5, -0.17, 0.17, 0.5], 0.1, 1, skinMaterial)
+    const shoulder = new THREE.Vector3(side * 0.42, 0.45, 0.78)
+    const wrist = new THREE.Vector3(side * 0.44, 0.07, 0.86)
+    const frontLeg = addLeg(shoulder, wrist, 0.15, 0.085, skinColor)
+    const frontFoot = addFoot(new THREE.Vector3(side * 0.45, 0.035, 0.9), side * 0.15, [-0.5, -0.17, 0.17, 0.5], 0.1, 1, skinMaterial)
     // Back: short hocks hidden under the rump, long flat feet with three toes
-    addLeg(new THREE.Vector3(side * 0.6, 0.4, -0.82), new THREE.Vector3(side * 0.63, 0.08, -0.72), 0.15, 0.08, hindSkinColor)
-    addFoot(new THREE.Vector3(side * 0.64, 0.035, -0.67), side * 0.25, [-0.3, 0, 0.3], 0.11, 1.9, hindSkinMaterial)
+    const hip = new THREE.Vector3(side * 0.6, 0.4, -0.82)
+    const heel = new THREE.Vector3(side * 0.63, 0.08, -0.72)
+    const hindLeg = addLeg(hip, heel, 0.15, 0.08, hindSkinColor)
+    const hindFoot = addFoot(new THREE.Vector3(side * 0.64, 0.035, -0.67), side * 0.25, [-0.3, 0, 0.3], 0.11, 1.9, hindSkinMaterial)
+    addAnkle(frontFoot, wrist, 0.084, skinMaterial)
+    addAnkle(hindFoot, heel, 0.079, hindSkinMaterial)
+    walkLegs.push(
+      { mesh: frontLeg, foot: frontFoot, hip: shoulder, ankle: wrist, front: true, side, toeReach: 0.18 },
+      { mesh: hindLeg, foot: hindFoot, hip, ankle: heel, front: false, side, toeReach: 0.24 },
+    )
   }
+  const walk = createWalkCycle(walkLegs, bodyGroup)
 
   // ---- Idle life ----
   const state: IdleState = {
@@ -547,6 +577,11 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
     state.breathPhase += delta * 2.4
     const breath = Math.sin(state.breathPhase)
     bodyGroup.scale.set(1 + breath * 0.008, 1 + breath * 0.018, 1)
+
+    // Walk (the legs follow the body, so this comes after breathing)
+    walk.update(delta, (root.userData.walkSpeed as number | undefined) ?? 0)
+    root.userData.travelSpeed = walk.speed
+    const stepAngle = walk.phase * Math.PI * 2
 
     // Blink
     state.blinkTimer -= delta
@@ -582,7 +617,8 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
       const twitch = index === state.earSide && state.earRemaining > 0
         ? Math.sin((0.25 - state.earRemaining) / 0.25 * Math.PI) * 0.35
         : 0
-      ear.rotation.x = base.x - twitch
+      const flap = Math.sin(stepAngle * 2 - 0.9) * 0.07 * walk.amount // ears bounce with each step
+      ear.rotation.x = base.x - twitch - flap
     })
 
     // Look around
@@ -601,8 +637,11 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
     state.yaw += (state.targetYaw - state.yaw) * follow
     state.pitch += (state.targetPitch - state.pitch) * follow
 
-    head.rotation.set(state.pitch, state.yaw, 0, 'YXZ')
-    headEuler.set(state.pitch, state.yaw, 0, 'YXZ')
+    // While walking, look mostly where it's going and nod gently with the steps
+    const yaw = state.yaw * (1 - 0.6 * walk.amount)
+    const pitch = state.pitch * (1 - 0.6 * walk.amount) + Math.sin(stepAngle * 2 + 0.6) * 0.02 * walk.amount
+    head.rotation.set(pitch, yaw, 0, 'YXZ')
+    headEuler.set(pitch, yaw, 0, 'YXZ')
     headMatrix.makeRotationFromEuler(headEuler)
     bend.uHeadRot.value.setFromMatrix4(headMatrix)
 
@@ -613,12 +652,16 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
       0.021 - root.position.y,
       NECK_PIVOT.z + headShadowOffset.z,
     )
-    headShadow.rotation.y = state.yaw
+    headShadow.rotation.y = yaw
     const lift = THREE.MathUtils.clamp(root.position.y / 1.5, 0, 1)
     ;(headShadow.material as THREE.MeshBasicMaterial).opacity = HEAD_SHADOW_OPACITY * (1 - lift)
   }
 
   root.userData.update = update
+  /** Requested walking speed in model units per second (0 = stand) */
+  root.userData.walkSpeed = 0
+  /** Actual eased speed: move the model (or the floor) by this much */
+  root.userData.travelSpeed = 0
   /** Set true to keep the head facing forward (model viewer close-ups) */
   root.userData.holdPose = false
   /** Close-up targets for the model viewer (model space) */

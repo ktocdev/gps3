@@ -158,8 +158,20 @@
       <div class="model-viewer__column">
         <section class="model-viewer__section">
           <h3 class="model-viewer__section-title">Motion</h3>
-          <CheckboxField v-model="settings.animate" label="Idle animation (Space)" size="sm" />
+          <CheckboxField v-model="settings.animate" label="Animation (Space)" size="sm" />
           <CheckboxField v-model="settings.holdPose" label="Hold head forward (P)" size="sm" />
+          <template v-if="canWalk">
+            <CheckboxField v-model="settings.walking" label="Walk (M)" size="sm" />
+            <SliderField
+              v-if="settings.walking"
+              v-model="settings.walkSpeed"
+              label="Walking speed"
+              :min="0.4"
+              :max="5"
+              :step="0.1"
+              size="sm"
+            />
+          </template>
           <CheckboxField v-model="settings.turntable" label="Turntable (T)" size="sm" />
           <SliderField
             v-if="settings.turntable"
@@ -234,7 +246,7 @@ const emit = defineEmits<{
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const stageRef = ref<HTMLElement | null>(null)
 const viewer = useModelViewer(canvasRef)
-const { settings, focusOptions, currentModel } = viewer
+const { settings, focusOptions, currentModel, canWalk } = viewer
 
 const backgroundOptions = [
   { value: 'sky', label: 'Sky' },
@@ -340,6 +352,7 @@ function handleKey(event: KeyboardEvent) {
     case 'r': viewer.resetView(); break
     case 'p': settings.holdPose = !settings.holdPose; break
     case ' ': settings.animate = !settings.animate; break
+    case 'm': if (canWalk.value) settings.walking = !settings.walking; break
     case 't': settings.turntable = !settings.turntable; break
     case 'g': settings.showGrid = !settings.showGrid; break
     case 'w': settings.wireframe = !settings.wireframe; break
