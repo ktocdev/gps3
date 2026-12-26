@@ -137,6 +137,8 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
   // Focus target the camera was last framed on, so a focus change that
   // already went through frame() (model load, URL restore) isn't re-framed
   let framedFocus: string | null = null
+  // The URL gave a camera distance: don't re-fit when the first model's file arrives
+  let keepInitialView = false
 
   // ---------- Camera ----------
 
@@ -153,8 +155,9 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
         return { target: model.localToWorld(point.target.clone()), radius: point.radius }
       }
     }
-    if (model) {
-      const box = modelBox()
+    const box = modelBox()
+    // Empty while a model file is still loading
+    if (!box.isEmpty()) {
       const sphere = box.getBoundingSphere(new THREE.Sphere())
       return { target: sphere.center, radius: Math.max(sphere.radius, 0.2), box }
     }
@@ -287,6 +290,7 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
 
   function loadModel(id: string, { keepView = false } = {}) {
     if (!scene) return
+    keepInitialView = false
     const definition = findModel(id) ?? findModel(DEFAULT_MODEL_ID)!
     if (model) {
       disposeObject(model)
@@ -311,6 +315,18 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
     ]
     if (!focusOptions.value.some(o => o.value === settings.focus)) settings.focus = WHOLE_MODEL_FOCUS
 
+    presentModel(keepView)
+    // Models loaded from a file fill in later: present them again once ready
+    const loading = model
+    const ready = loading.userData.ready as Promise<void> | undefined
+    ready?.then(() => {
+      if (model === loading) presentModel(keepView || keepInitialView)
+      else disposeObject(loading)
+    }).catch(error => console.error(`Error loading model ${definition.id}:`, error))
+  }
+
+  /** Apply display settings to the current model and aim the camera at it */
+  function presentModel(keepView: boolean) {
     applyModelDisplay()
     applyHelpers()
     updateBounds()
@@ -489,7 +505,10 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
     if (initial.azimuth !== undefined || initial.elevation !== undefined || initial.distance !== undefined) {
       if (initial.azimuth !== undefined) settings.azimuth = initial.azimuth
       if (initial.elevation !== undefined) settings.elevation = initial.elevation
-      if (initial.distance !== undefined) settings.distance = initial.distance
+      if (initial.distance !== undefined) {
+        settings.distance = initial.distance
+        keepInitialView = true
+      }
       applyOrbit()
     }
 

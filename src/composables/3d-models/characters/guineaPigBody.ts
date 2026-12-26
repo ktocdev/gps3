@@ -4,7 +4,7 @@ import * as THREE from 'three'
  * Guinea pig body as one continuous mesh.
  *
  * The shape is a signed distance field (SDF): a smooth blend of ellipsoids
- * (torso, rump, shoulders; then head, cheeks, chin and snout) with a flattened belly. A dense
+ * (torso, head, then upper limbs) with a flat face slant and belly. A dense
  * sphere is "shrink-wrapped" onto that field by casting a ray from an interior
  * point through every vertex, which keeps clean sphere topology (good for
  * shell fur) and gives seamless normals straight from the SDF gradient.
@@ -19,73 +19,79 @@ export interface Ellipsoid {
   r: Vec3
 }
 
-// Large body volumes, blended with a wide radius for a soft, plush loaf.
-// Proportions follow the reference sculpts: long body, round rump, back line
-// rising toward a big head with almost no visible neck, belly just above
-// short legs.
-const BODY_PARTS: Ellipsoid[] = [
-  { c: { x: 0, y: 0.88, z: -0.1 }, r: { x: 0.96, y: 0.82, z: 1.3 } }, // torso
-  { c: { x: 0, y: 0.78, z: -0.85 }, r: { x: 1.06, y: 0.76, z: 0.86 } }, // heavy, low rump (back line slopes down to it)
-  { c: { x: 0, y: 1.12, z: 0.45 }, r: { x: 0.88, y: 0.9, z: 0.95 } }, // shoulders rising toward the head
+// Body and head volumes, traced from the reference sculpt (guineaPigSculpt.ts).
+// They are written in the sculpt's own units and scaled up as a whole.
+// Only the left side (+X) is listed: the shape is mirrored.
+const SCULPT_SCALE = 1.7
+
+interface SculptPart extends Ellipsoid {
+  /** How softly the part melts into the ones before it */
+  blend: number
+  /** Rotation about X in radians, nose down */
+  pitch?: number
+}
+
+const TORSO_PARTS: SculptPart[] = [
+  { c: { x: 0, y: 0.63, z: -0.48 }, r: { x: 0.52, y: 0.5, z: 0.62 }, blend: 0 }, // rump
+  { c: { x: 0, y: 0.6, z: 0.08 }, r: { x: 0.47, y: 0.47, z: 0.62 }, blend: 0.25 }, // barrel
+  { c: { x: 0, y: 0.7, z: 0.42 }, r: { x: 0.4, y: 0.43, z: 0.4 }, blend: 0.22 }, // shoulders
 ]
 
-// Head volumes. Following the statue reference, the face is one big round
-// disc: full, low cheeks sweep forward from under the eyes and end in the
-// upper-lip flaps, a round chin sits under the mouth, and the bottom of the
-// jaw rests on the chest with a soft crease.
-const HEAD_PARTS: Ellipsoid[] = [
-  { c: { x: 0, y: 1.38, z: 1.08 }, r: { x: 0.8, y: 0.72, z: 0.72 } }, // head dome (crown)
-  { c: { x: 0.42, y: 1.0, z: 1.35 }, r: { x: 0.46, y: 0.48, z: 0.55 } }, // cheek L
-  { c: { x: -0.42, y: 1.0, z: 1.35 }, r: { x: 0.46, y: 0.48, z: 0.55 } }, // cheek R
-  { c: { x: 0.22, y: 0.96, z: 1.8 }, r: { x: 0.28, y: 0.3, z: 0.38 } }, // front cheek L, runs into the lip flap
-  { c: { x: -0.22, y: 0.96, z: 1.8 }, r: { x: 0.28, y: 0.3, z: 0.38 } }, // front cheek R
-  { c: { x: 0, y: 0.84, z: 1.82 }, r: { x: 0.3, y: 0.22, z: 0.3 } }, // round chin under the mouth
+const HEAD_PARTS: SculptPart[] = [
+  { c: { x: 0, y: 0.88, z: 0.72 }, r: { x: 0.325, y: 0.325, z: 0.41 }, blend: 0.16, pitch: 0.22 }, // skull
+  { c: { x: 0.15, y: 0.73, z: 0.8 }, r: { x: 0.21, y: 0.23, z: 0.28 }, blend: 0.12 }, // cheeks
+  { c: { x: 0, y: 0.88, z: 0.98 }, r: { x: 0.17, y: 0.19, z: 0.27 }, blend: 0.14, pitch: 0.45 }, // nose bridge
+  { c: { x: 0.055, y: 0.745, z: 1.09 }, r: { x: 0.135, y: 0.13, z: 0.15 }, blend: 0.09 }, // upper lips
+  { c: { x: 0, y: 0.655, z: 0.98 }, r: { x: 0.12, y: 0.08, z: 0.14 }, blend: 0.07 }, // chin, tucked up
 ]
+
+/** Tapered snout ending in the nose */
+const SNOUT = {
+  a: { x: 0, y: 0.9, z: 0.96 },
+  b: { x: 0, y: 0.862, z: 1.206 },
+  ra: 0.17,
+  rb: 0.09,
+  blend: 0.06,
+}
 
 /**
- * The face block: a long rounded box, tipped nose-down. Its flat sides carry
- * the eyes (set wide for an all-round prey view), its broad top is the nose
- * bridge sloping gently down from the crown, the nose sits on its rounded
- * front-top edge, and its front face slants back to the mouth and chin.
+ * Straight slant from forehead to nose: everything above this plane is
+ * sliced off. The curve keeps the bridge rounded from side to side.
  */
-const FACE_BOX = {
-  c: { x: 0, y: 1.3, z: 1.55 },
-  halfSize: { x: 0.32, y: 0.22, z: 0.5 },
-  radius: 0.22,
-  pitch: 0.42, // radians, nose down
-}
+const FACE_SLANT = { y: 1.19, z: 0.94, ny: 0.765, nz: 0.643, curve: 0.9, blend: 0.035 }
+
+const LIMB_PARTS: SculptPart[] = [
+  { c: { x: 0.33, y: 0.4, z: -0.5 }, r: { x: 0.2, y: 0.31, z: 0.36 }, blend: 0.14 }, // haunches
+  { c: { x: 0.24, y: 0.42, z: 0.42 }, r: { x: 0.16, y: 0.26, z: 0.2 }, blend: 0.12 }, // upper arms
+]
 
 // Fine features at the snout tip, blended tightly so they stay crisp
 /** Rounded nose pad at the very tip */
-export const NOSE_PAD: Ellipsoid = { c: { x: 0, y: 1.3, z: 2.3 }, r: { x: 0.11, y: 0.08, z: 0.08 } }
+export const NOSE_PAD: Ellipsoid = { c: { x: 0, y: 1.46, z: 2.12 }, r: { x: 0.115, y: 0.085, z: 0.085 } }
 /** Two puffy upper-lip flaps under the nose that part at the center */
 export const LIP_FLAPS: Ellipsoid[] = [
-  { c: { x: 0.075, y: 1.13, z: 2.23 }, r: { x: 0.105, y: 0.095, z: 0.1 } },
-  { c: { x: -0.075, y: 1.13, z: 2.23 }, r: { x: 0.105, y: 0.095, z: 0.1 } },
+  { c: { x: 0.075, y: 1.275, z: 2.04 }, r: { x: 0.105, y: 0.1, z: 0.085 } },
+  { c: { x: -0.075, y: 1.275, z: 2.04 }, r: { x: 0.105, y: 0.1, z: 0.085 } },
 ]
 /** Small lower lip tucked under the flaps */
-export const LOWER_LIP: Ellipsoid = { c: { x: 0, y: 1.0, z: 2.1 }, r: { x: 0.085, y: 0.05, z: 0.08 } }
+export const LOWER_LIP: Ellipsoid = { c: { x: 0, y: 1.125, z: 1.95 }, r: { x: 0.085, y: 0.05, z: 0.08 } }
 /** Mouth opening between the flaps and the lower lip */
-export const MOUTH: Ellipsoid = { c: { x: 0, y: 1.04, z: 2.19 }, r: { x: 0.05, y: 0.016, z: 0.05 } }
+export const MOUTH: Ellipsoid = { c: { x: 0, y: 1.17, z: 2.03 }, r: { x: 0.05, y: 0.016, z: 0.05 } }
 
 // Split from under the nose pad down between the lip flaps
 export const PHILTRUM = {
-  a: { x: 0, y: 1.25, z: 2.33 },
-  b: { x: 0, y: 1.05, z: 2.25 },
+  a: { x: 0, y: 1.4, z: 2.17 },
+  b: { x: 0, y: 1.19, z: 2.1 },
   r: 0.016,
 }
 
-const BODY_BLEND = 0.45
-const HEAD_BLEND = 0.24
-/** Head onto body: tighter than the body blend so a crease forms under the jaw */
-const NECK_BLEND = 0.2
 const LIP_BLEND = 0.05
 const BELLY_HEIGHT = 0.13
 
 /** Interior point all surface rays start from (body must be star-shaped around it) */
 export const BODY_CENTER: Vec3 = { x: 0, y: 0.95, z: 0.25 }
 /** Head center (used to place eyes, ears and nose on the surface) */
-export const HEAD_CENTER: Vec3 = { x: 0, y: 1.36, z: 1.3 }
+export const HEAD_CENTER: Vec3 = { x: 0, y: 1.53, z: 1.41 }
 /** Neck pivot the head turns around */
 export const NECK_PIVOT: Vec3 = { x: 0, y: 1.1, z: 0.7 }
 
@@ -100,28 +106,21 @@ export function sdEllipsoid(px: number, py: number, pz: number, e: Ellipsoid): n
   return k1 === 0 ? -Math.min(e.r.x, e.r.y, e.r.z) : (k0 * (k0 - 1)) / k1
 }
 
-function sdCapsule(px: number, py: number, pz: number, a: Vec3, b: Vec3, r: number): number {
+function sdCapsule(px: number, py: number, pz: number, a: Vec3, b: Vec3, ra: number, rb = ra): number {
   const pax = px - a.x, pay = py - a.y, paz = pz - a.z
   const bax = b.x - a.x, bay = b.y - a.y, baz = b.z - a.z
   const h = Math.min(Math.max((pax * bax + pay * bay + paz * baz) / (bax * bax + bay * bay + baz * baz), 0), 1)
-  return Math.hypot(pax - bax * h, pay - bay * h, paz - baz * h) - r
+  return Math.hypot(pax - bax * h, pay - bay * h, paz - baz * h) - (ra + (rb - ra) * h)
 }
 
-/** Rounded box, rotated about X by pitch (positive tips +Z downward) */
-function sdPitchedRoundBox(px: number, py: number, pz: number, box: typeof FACE_BOX): number {
-  const dx = px - box.c.x
-  const dy = py - box.c.y
-  const dz = pz - box.c.z
-  const cos = Math.cos(box.pitch)
-  const sin = Math.sin(box.pitch)
-  // Inverse rotation into the box frame
-  const ly = dy * cos + dz * sin
-  const lz = -dy * sin + dz * cos
-  const qx = Math.abs(dx) - box.halfSize.x
-  const qy = Math.abs(ly) - box.halfSize.y
-  const qz = Math.abs(lz) - box.halfSize.z
-  const outside = Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0))
-  return outside + Math.min(Math.max(qx, qy, qz), 0) - box.radius
+/** Ellipsoid of the sculpt, tipped nose-down by its pitch */
+function sdPart(x: number, y: number, z: number, part: SculptPart): number {
+  if (!part.pitch) return sdEllipsoid(x, y, z, part)
+  const cos = Math.cos(part.pitch)
+  const sin = Math.sin(part.pitch)
+  const dy = y - part.c.y
+  const dz = z - part.c.z
+  return sdEllipsoid(x, part.c.y + dy * cos - dz * sin, part.c.z + dy * sin + dz * cos, part)
 }
 
 function smin(a: number, b: number, k: number): number {
@@ -133,18 +132,23 @@ function smax(a: number, b: number, k: number): number {
   return -smin(-a, -b, k)
 }
 
+/** Torso, head and upper limbs in sculpt units (x >= 0) */
+function sculptSdf(x: number, y: number, z: number): number {
+  let d = sdPart(x, y, z, TORSO_PARTS[0]!)
+  for (let i = 1; i < TORSO_PARTS.length; i++) {
+    d = smin(d, sdPart(x, y, z, TORSO_PARTS[i]!), TORSO_PARTS[i]!.blend)
+  }
+  for (const part of HEAD_PARTS) d = smin(d, sdPart(x, y, z, part), part.blend)
+  d = smin(d, sdCapsule(x, y, z, SNOUT.a, SNOUT.b, SNOUT.ra, SNOUT.rb), SNOUT.blend)
+  const slant = (y - FACE_SLANT.y) * FACE_SLANT.ny + (z - FACE_SLANT.z) * FACE_SLANT.nz + FACE_SLANT.curve * x * x
+  d = smax(d, slant, FACE_SLANT.blend)
+  for (const part of LIMB_PARTS) d = smin(d, sdPart(x, y, z, part), part.blend)
+  return d
+}
+
 /** Signed distance from a point to the guinea pig body surface */
 export function bodySdf(x: number, y: number, z: number): number {
-  let d = sdEllipsoid(x, y, z, BODY_PARTS[0]!)
-  for (let i = 1; i < BODY_PARTS.length; i++) {
-    d = smin(d, sdEllipsoid(x, y, z, BODY_PARTS[i]!), BODY_BLEND)
-  }
-  let head = sdEllipsoid(x, y, z, HEAD_PARTS[0]!)
-  for (let i = 1; i < HEAD_PARTS.length; i++) {
-    head = smin(head, sdEllipsoid(x, y, z, HEAD_PARTS[i]!), HEAD_BLEND)
-  }
-  head = smin(head, sdPitchedRoundBox(x, y, z, FACE_BOX), HEAD_BLEND)
-  d = smin(d, head, NECK_BLEND)
+  let d = sculptSdf(Math.abs(x) / SCULPT_SCALE, y / SCULPT_SCALE, z / SCULPT_SCALE) * SCULPT_SCALE
   d = smin(d, sdEllipsoid(x, y, z, NOSE_PAD), LIP_BLEND)
   for (const part of LIP_FLAPS) {
     d = smin(d, sdEllipsoid(x, y, z, part), LIP_BLEND)

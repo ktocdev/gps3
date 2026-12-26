@@ -58,7 +58,12 @@ interface IdleState {
   targetPitch: number
 }
 
-const EYE_RADIUS = 0.15
+const EYE_RADIUS = 0.092
+/** Left ear pose (the right mirrors it): petal tip and inner-face directions */
+const EAR_DROOP = {
+  tip: { x: 0.8, y: -0.58, z: -0.16 },
+  opening: { x: 0.62, y: 0.75, z: 0.25 },
+}
 /** Head contact shadow: distance in front of the neck pivot, and strength */
 const HEAD_SHADOW_REACH = 0.95
 const HEAD_SHADOW_OPACITY = 0.4
@@ -169,12 +174,12 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
   const skinColor = new THREE.Color(coat.skin)
 
   // ---- Feature anchors (computed first, fur is trimmed around them) ----
-  // Eyes sit on the flat sides of the face block, about halfway back, for a
-  // wide prey-animal field of view
-  const eyeAnchors = [1, -1].map(side => rayToSurface(HEAD_CENTER, { x: side, y: 0.3, z: 0.55 }))
-  const earAnchors = [1, -1].map(side => rayToSurface(HEAD_CENTER, { x: side * 0.64, y: 0.74, z: -0.18 }))
+  // Eyes sit low on the sides of the head, below the face slant, for a wide
+  // prey-animal field of view
+  const eyeAnchors = [1, -1].map(side => rayToSurface(HEAD_CENTER, { x: side, y: 0.08, z: 0.5 }))
+  const earAnchors = [1, -1].map(side => rayToSurface(HEAD_CENTER, { x: side * 0.72, y: 0.6, z: -0.5 }))
   const nostrilAnchors = [1, -1].map(side => rayToSurface(NOSE_PAD.c, { x: side * 0.9, y: 0.35, z: 1 }))
-  const whiskerAnchors = [1, -1].map(side => rayToSurface({ x: 0, y: 1.17, z: 2.0 }, { x: side * 0.32, y: 0, z: 1 }))
+  const whiskerAnchors = [1, -1].map(side => rayToSurface({ x: 0, y: 1.32, z: 1.8 }, { x: side, y: 0, z: 0.55 }))
 
   // ---- Body geometry with coat colors and fur mask ----
   const geometry = createBodyGeometry()
@@ -211,7 +216,7 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
     // The eyes must stand proud of the fur: if they sit in a well of
     // full-length fur, grazing views show them through the gaps between strands
     for (const eye of eyeAnchors) {
-      mask *= lerp(0.15, 1, smoothstep(p.distanceTo(eye), EYE_RADIUS * 1.0, EYE_RADIUS * 2.1))
+      mask *= lerp(0.15, 1, smoothstep(p.distanceTo(eye), EYE_RADIUS * 1.35, EYE_RADIUS * 2.8))
     }
 
     // Snout tip: pink nose pad, a pink split down between the furry lip
@@ -319,7 +324,7 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
     return group
   }
 
-  // Eyes: glossy almond domes, tapered at both corners, with a fur-colored
+  // Eyes: small glossy domes, slightly tapered at both corners, with a fur-colored
   // lid rim and a cartoon catchlight
   const eyeMaterial = new THREE.MeshPhysicalMaterial({
     color: coat.eye,
@@ -328,11 +333,11 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
     clearcoatRoughness: 0.03,
   })
   const catchlightMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false })
-  const almond: AlmondShape = { halfWidth: EYE_RADIUS * 1.12, top: EYE_RADIUS * 0.82, bottom: EYE_RADIUS * 0.68 }
+  const almond: AlmondShape = { halfWidth: EYE_RADIUS * 1.06, top: EYE_RADIUS * 0.94, bottom: EYE_RADIUS * 0.86 }
   const eyeDepth = EYE_RADIUS * 0.55
   const eyeGeometry = createAlmondEyeGeometry(almond, eyeDepth)
-  const lidGeometry = createAlmondRimGeometry(almond, 0.018)
-  const catchlightGeometry = new THREE.SphereGeometry(0.028, 10, 8)
+  const lidGeometry = createAlmondRimGeometry(almond, 0.013)
+  const catchlightGeometry = new THREE.SphereGeometry(0.017, 10, 8)
   const eyes: THREE.Object3D[] = []
 
   eyeAnchors.forEach((anchor, index) => {
@@ -354,29 +359,53 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
     eye.add(lid)
 
     const catchlight = new THREE.Mesh(catchlightGeometry, catchlightMaterial)
-    catchlight.position.set(side * 0.035, 0.04, eyeDepth * 0.8)
+    catchlight.position.set(side * 0.02, 0.03, eyeDepth * 0.8)
     catchlight.scale.z = 0.4
     eye.add(catchlight)
 
     eyes.push(socket)
   })
 
-  // Ears: cupped petals set high behind the eyes, rims folding back
+  // Ears: droopy petals behind the eyes. The outer face takes the ear color
+  // of the coat; the thin inner face (local +Z) shows pink skin.
   const earMaterial = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(coat.ear).lerp(skinColor, 0.3),
+    vertexColors: true,
     roughness: 0.65,
     side: THREE.DoubleSide,
   })
-  const earGeometry = createEarGeometry(0.36, 0.56)
+  const earGeometry = createEarGeometry(0.36, 0.6)
+  {
+    const earOuter = new THREE.Color(coat.ear).lerp(skinColor, 0.3)
+    const earInner = coat.earInner !== undefined
+      ? new THREE.Color(coat.earInner)
+      : new THREE.Color(coat.ear).lerp(skinColor, 0.8)
+    const earFringe = coat.earFringe !== undefined ? new THREE.Color(coat.earFringe) : null
+    const earPositions = earGeometry.attributes.position as THREE.BufferAttribute
+    const earNormals = earGeometry.attributes.normal as THREE.BufferAttribute
+    const earColors = new Float32Array(earNormals.count * 3)
+    const earColor = new THREE.Color()
+    for (let i = 0; i < earNormals.count; i++) {
+      earColor.lerpColors(earOuter, earInner, THREE.MathUtils.smoothstep(earNormals.getZ(i), -0.2, 0.3))
+      if (earFringe) earColor.lerp(earFringe, THREE.MathUtils.smoothstep(earPositions.getY(i), 0.46, 0.58))
+      earColor.toArray(earColors, i * 3)
+    }
+    earGeometry.setAttribute('color', new THREE.BufferAttribute(earColors, 3))
+  }
   const ears: THREE.Object3D[] = []
 
   earAnchors.forEach((anchor, index) => {
     const side = index === 0 ? 1 : -1
     const ear = new THREE.Group()
     ear.name = index === 0 ? 'leftEar' : 'rightEar'
-    ear.position.copy(toHead(anchor)).add(new THREE.Vector3(side * -0.04, -0.12, 0))
-    // Face forward-outward, tilt the tips out and slightly back
-    ear.rotation.set(-0.2, side * 0.8, side * -0.95, 'YXZ')
+    ear.position.copy(toHead(anchor)).add(new THREE.Vector3(side * 0.03, 0.05, 0.04))
+    // Droopy petals hanging off the upper sides of the head: the tip falls
+    // out, down and back, and the pink inside opens forward-outward
+    const tip = new THREE.Vector3(side * EAR_DROOP.tip.x, EAR_DROOP.tip.y, EAR_DROOP.tip.z).normalize()
+    const opening = new THREE.Vector3(side * EAR_DROOP.opening.x, EAR_DROOP.opening.y, EAR_DROOP.opening.z)
+    opening.addScaledVector(tip, -opening.dot(tip)).normalize()
+    const across = new THREE.Vector3().crossVectors(tip, opening)
+    ear.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(across, tip, opening))
+    ear.rotation.reorder('YXZ')
 
     const mesh = new THREE.Mesh(earGeometry, earMaterial)
     mesh.castShadow = true
@@ -405,16 +434,18 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
   })
 
   // Whiskers fanning out and back from the muzzle
-  const whiskerMaterial = new THREE.MeshBasicMaterial({ color: 0xf4efe8, transparent: true, opacity: 0.7 })
+  const whiskerMaterials = (coat.whiskers ?? [0xf4efe8, 0xf4efe8]).map(
+    whiskerColor => new THREE.MeshBasicMaterial({ color: whiskerColor, transparent: true, opacity: 0.7 }),
+  )
   const whiskerGeometry = new THREE.CylinderGeometry(0.0015, 0.0035, 1, 4)
   whiskerAnchors.forEach((anchor, index) => {
     const side = index === 0 ? 1 : -1
     const base = toHead(anchor)
     for (let i = 0; i < 4; i++) {
-      const length = 0.75 + (i % 2) * 0.2
-      // Fan forward and out so they clear the round cheeks
-      const dir = new THREE.Vector3(side, (i - 1.5) * 0.14, 0.75).normalize()
-      const whisker = new THREE.Mesh(whiskerGeometry, whiskerMaterial)
+      const length = 0.65 + (i % 2) * 0.2
+      // Fan out sideways, just forward enough to clear the round cheeks
+      const dir = new THREE.Vector3(side, (i - 1.7) * 0.16, 0.3).normalize()
+      const whisker = new THREE.Mesh(whiskerGeometry, whiskerMaterials[index])
       whisker.scale.y = length
       placeAlong(whisker, base, base.clone().addScaledVector(dir, length))
       head.add(whisker)
@@ -422,12 +453,14 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
   })
 
   // ---- Legs and feet ----
+  const hindSkinColor = new THREE.Color(coat.hindSkin ?? coat.skin)
+  const hindSkinMaterial = new THREE.MeshStandardMaterial({ color: hindSkinColor, roughness: 0.45 })
   const legMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 })
   const clawMaterial = new THREE.MeshStandardMaterial({ color: 0x9a857a, roughness: 0.4 })
   const clawGeometry = new THREE.ConeGeometry(0.013, 0.04, 6)
 
   /** Tapered leg, fur-colored at the top fading to skin at the ankle */
-  function addLeg(top: THREE.Vector3, bottom: THREE.Vector3, rTop: number, rBottom: number) {
+  function addLeg(top: THREE.Vector3, bottom: THREE.Vector3, rTop: number, rBottom: number, skin: THREE.Color) {
     const length = top.distanceTo(bottom)
     const legGeometry = new THREE.CylinderGeometry(rTop, rBottom, length, 12, 4)
     const topColor = coatColorAt(coat, top, new THREE.Color())
@@ -436,7 +469,7 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
     const c = new THREE.Color()
     for (let i = 0; i < legPos.count; i++) {
       const t = legPos.getY(i) / length + 0.5 // 0 bottom, 1 top
-      c.copy(skinColor).lerp(topColor, smoothstep(t, 0.1, 0.35)) // furred down to the wrist
+      c.copy(skin).lerp(topColor, smoothstep(t, 0.1, 0.35)) // furred down to the wrist
       legColors.set([c.r, c.g, c.b], i * 3)
     }
     legGeometry.setAttribute('color', new THREE.BufferAttribute(legColors, 3))
@@ -447,13 +480,13 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
   }
 
   /** Foot with a palm and splayed toes ending in small claws */
-  function addFoot(at: THREE.Vector3, yaw: number, toeAngles: number[], toeLength: number, palmLength: number) {
+  function addFoot(at: THREE.Vector3, yaw: number, toeAngles: number[], toeLength: number, palmLength: number, material: THREE.Material) {
     const foot = new THREE.Group()
     foot.position.copy(at)
     foot.rotation.y = yaw
     bodyGroup.add(foot)
 
-    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 10), skinMaterial)
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 10), material)
     palm.scale.set(1, 0.42, palmLength)
     palm.castShadow = true
     foot.add(palm)
@@ -465,7 +498,7 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
       toe.rotation.y = angle
       foot.add(toe)
 
-      const segment = new THREE.Mesh(toeGeometry, skinMaterial)
+      const segment = new THREE.Mesh(toeGeometry, material)
       segment.rotation.x = Math.PI / 2 - 0.12 // lie forward, tips toward the floor
       segment.position.z = toeLength / 2
       toe.add(segment)
@@ -479,11 +512,11 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
 
   for (const side of [1, -1]) {
     // Front: slim legs under the chest, four splayed toes
-    addLeg(new THREE.Vector3(side * 0.42, 0.45, 0.78), new THREE.Vector3(side * 0.44, 0.07, 0.86), 0.15, 0.085)
-    addFoot(new THREE.Vector3(side * 0.45, 0.035, 0.9), side * 0.15, [-0.5, -0.17, 0.17, 0.5], 0.1, 1)
+    addLeg(new THREE.Vector3(side * 0.42, 0.45, 0.78), new THREE.Vector3(side * 0.44, 0.07, 0.86), 0.15, 0.085, skinColor)
+    addFoot(new THREE.Vector3(side * 0.45, 0.035, 0.9), side * 0.15, [-0.5, -0.17, 0.17, 0.5], 0.1, 1, skinMaterial)
     // Back: short hocks hidden under the rump, long flat feet with three toes
-    addLeg(new THREE.Vector3(side * 0.6, 0.4, -0.82), new THREE.Vector3(side * 0.63, 0.08, -0.72), 0.15, 0.08)
-    addFoot(new THREE.Vector3(side * 0.64, 0.035, -0.67), side * 0.25, [-0.3, 0, 0.3], 0.11, 1.9)
+    addLeg(new THREE.Vector3(side * 0.6, 0.4, -0.82), new THREE.Vector3(side * 0.63, 0.08, -0.72), 0.15, 0.08, hindSkinColor)
+    addFoot(new THREE.Vector3(side * 0.64, 0.035, -0.67), side * 0.25, [-0.3, 0, 0.3], 0.11, 1.9, hindSkinMaterial)
   }
 
   // ---- Idle life ----
@@ -590,7 +623,7 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
   root.userData.holdPose = false
   /** Close-up targets for the model viewer (model space) */
   root.userData.focusPoints = [
-    { label: 'Face', target: new THREE.Vector3(0, 1.4, 1.65), radius: 1.1 },
+    { label: 'Face', target: new THREE.Vector3(0, 1.45, 1.6), radius: 0.95 },
     { label: 'Front feet', target: new THREE.Vector3(0, 0.25, 0.85), radius: 0.85 },
   ]
 
