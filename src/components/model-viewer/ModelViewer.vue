@@ -80,6 +80,26 @@
         <button type="button" class="model-viewer__view-button" title="Frame focus (F)" @click="viewer.frame()">
           Frame
         </button>
+        <button
+          v-if="canWalk"
+          type="button"
+          :class="['model-viewer__view-button', { 'model-viewer__view-button--active': settings.walking }]"
+          :aria-pressed="settings.walking"
+          title="Walk on/off (M)"
+          @click="toggleWalking"
+        >
+          Walk
+        </button>
+        <button
+          v-if="canLookUp"
+          type="button"
+          :class="['model-viewer__view-button', { 'model-viewer__view-button--active': settings.lookUp }]"
+          :aria-pressed="settings.lookUp"
+          title="Look up on/off (U)"
+          @click="toggleLookUp"
+        >
+          Look up
+        </button>
       </div>
     </div>
 
@@ -158,8 +178,21 @@
       <div class="model-viewer__column">
         <section class="model-viewer__section">
           <h3 class="model-viewer__section-title">Motion</h3>
-          <CheckboxField v-model="settings.animate" label="Idle animation (Space)" size="sm" />
+          <CheckboxField v-model="settings.animate" label="Animation (Space)" size="sm" />
           <CheckboxField v-model="settings.holdPose" label="Hold head forward (P)" size="sm" />
+          <CheckboxField v-if="canLookUp" v-model="settings.lookUp" label="Look up (U)" size="sm" />
+          <template v-if="canWalk">
+            <CheckboxField v-model="settings.walking" label="Walk (M)" size="sm" />
+            <SliderField
+              v-if="settings.walking"
+              v-model="settings.walkSpeed"
+              label="Walking speed"
+              :min="0.4"
+              :max="5"
+              :step="0.1"
+              size="sm"
+            />
+          </template>
           <CheckboxField v-model="settings.turntable" label="Turntable (T)" size="sm" />
           <SliderField
             v-if="settings.turntable"
@@ -234,7 +267,7 @@ const emit = defineEmits<{
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const stageRef = ref<HTMLElement | null>(null)
 const viewer = useModelViewer(canvasRef)
-const { settings, focusOptions, currentModel } = viewer
+const { settings, focusOptions, currentModel, canWalk, canLookUp } = viewer
 
 const backgroundOptions = [
   { value: 'sky', label: 'Sky' },
@@ -269,6 +302,18 @@ const filteredCategories = computed(() => {
 
 function selectModel(id: string) {
   viewer.loadModel(id, { keepView: true })
+}
+
+// ---------- Motion ----------
+
+function toggleWalking() {
+  settings.walking = !settings.walking
+  if (settings.walking) settings.animate = true // walking needs the animation running
+}
+
+function toggleLookUp() {
+  settings.lookUp = !settings.lookUp
+  if (settings.lookUp) settings.animate = true
 }
 
 // ---------- Views ----------
@@ -340,6 +385,8 @@ function handleKey(event: KeyboardEvent) {
     case 'r': viewer.resetView(); break
     case 'p': settings.holdPose = !settings.holdPose; break
     case ' ': settings.animate = !settings.animate; break
+    case 'm': if (canWalk.value) toggleWalking(); break
+    case 'u': if (canLookUp.value) toggleLookUp(); break
     case 't': settings.turntable = !settings.turntable; break
     case 'g': settings.showGrid = !settings.showGrid; break
     case 'w': settings.wireframe = !settings.wireframe; break

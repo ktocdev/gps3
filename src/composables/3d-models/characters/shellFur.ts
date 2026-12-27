@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { StrandSettings } from './guineaPigCoats'
+import { BODY_CENTER, MOUTH_SHADOW } from './guineaPigBody'
 
 /**
  * Shader patches for the v2 guinea pig.
@@ -8,7 +9,8 @@ import type { StrandSettings } from './guineaPigCoats'
  * Vertices are rotated around the neck pivot, weighted by how far forward
  * they are, so the neck stretches smoothly. Body and fur share the same
  * uniforms, so they always move together. Eyes, ears and nose live in a
- * group with the same rotation.
+ * group with the same rotation. The lower lip drops the same way to open the
+ * mouth.
  *
  * Shell fur: the body geometry is drawn N extra times as an InstancedMesh.
  * Each instance is pushed out along the normal a little further (and droops
@@ -20,20 +22,26 @@ import type { StrandSettings } from './guineaPigCoats'
 export interface HeadBendUniforms {
   uHeadRot: { value: THREE.Matrix3 }
   uNeckPivot: { value: THREE.Vector3 }
+  /** 0 closed, 1 open: lowers vertices by their "mouthDrop" attribute */
+  uMouthOpen: { value: number }
 }
 
 export function createHeadBendUniforms(pivot: THREE.Vector3Like): HeadBendUniforms {
   return {
     uHeadRot: { value: new THREE.Matrix3() },
     uNeckPivot: { value: new THREE.Vector3(pivot.x, pivot.y, pivot.z) },
+    uMouthOpen: { value: 0 },
   }
 }
 
 const HEAD_BEND_GLSL = /* glsl */ `
 uniform mat3 uHeadRot;
 uniform vec3 uNeckPivot;
+uniform float uMouthOpen;
+attribute float mouthDrop;
 float gpHeadWeight(vec3 p) { return smoothstep(0.55, 1.1, p.z); }
 vec3 gpBendPoint(vec3 p) {
+  p.y += mouthDrop * uMouthOpen;
   return mix(p, uNeckPivot + uHeadRot * (p - uNeckPivot), gpHeadWeight(p));
 }
 vec3 gpBendNormal(vec3 p, vec3 n) {
@@ -51,6 +59,35 @@ export function applyHeadBend(material: THREE.Material, uniforms: HeadBendUnifor
       .replace('#include <begin_vertex>', `#include <begin_vertex>\ntransformed = gpBendPoint(position);`)
   }
   material.customProgramCacheKey = () => 'gp-head-bend'
+}
+
+/**
+ * Body skin: follows the head bend, and falls into shadow inside the mouth.
+ * The shadow is worked out per pixel from the depth behind the lips, since
+ * scene shadows are too coarse to reach into so small an opening.
+ */
+export function applyBodySkin(material: THREE.Material, uniforms: HeadBendUniforms): void {
+  applyHeadBend(material, uniforms)
+  const bendHead = material.onBeforeCompile
+  const { faceZ, halfWidth, bottom, top, from, to } = MOUTH_SHADOW
+  const f = (value: number) => value.toFixed(4)
+  material.onBeforeCompile = (shader, renderer) => {
+    bendHead.call(material, shader, renderer)
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSkinPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSkinPos = position;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSkinPos;')
+      .replace('#include <opaque_fragment>', /* glsl */ `
+// The mouth's walls run along rays from the body center: slide back to its face
+vec2 gpMouth = vSkinPos.xy - vec2(0.0, ${f(BODY_CENTER.y)});
+gpMouth *= ${f(faceZ - BODY_CENTER.z)} / max(vSkinPos.z - ${f(BODY_CENTER.z)}, 0.1);
+gpMouth.y += ${f(BODY_CENTER.y)};
+float gpInMouth = step(abs(gpMouth.x), ${f(halfWidth)}) * step(${f(bottom)}, gpMouth.y) * step(gpMouth.y, ${f(top)}) * step(1.7, vSkinPos.z);
+outgoingLight *= 1.0 - 0.97 * gpInMouth * (1.0 - smoothstep(${f(to)}, ${f(from)}, vSkinPos.z));
+#include <opaque_fragment>`)
+  }
+  material.customProgramCacheKey = () => 'gp-body-skin'
 }
 
 /**
@@ -93,6 +130,10 @@ export interface FurOptions {
   /** Strand cells per world unit */
   density: number
   strands: StrandSettings
+  /** Direction the strands lie in (default: back toward the tail) */
+  flow?: THREE.Vector3Like
+  /** Share of strands missing where the fur is short, so skin shows through */
+  thinning?: number
 }
 
 /**
@@ -116,6 +157,8 @@ export function createFurMaterial(bend: HeadBendUniforms, options: FurOptions): 
     uTipStrength: { value: options.strands.tipStrength },
     uMixColor: { value: options.strands.mixColor },
     uMixRatio: { value: options.strands.mixRatio },
+    uFlow: { value: new THREE.Vector3().copy(options.flow ?? { x: 0, y: -0.45, z: -1 }).normalize() },
+    uThinning: { value: options.thinning ?? 0 },
   }
 
   material.onBeforeCompile = (shader) => {
@@ -128,6 +171,7 @@ attribute float furMask;
 uniform float uShellCount;
 uniform float uFurLength;
 uniform float uDroop;
+uniform vec3 uFlow;
 varying float vLayer;
 varying float vFurMask;
 varying vec3 vFurPos;
@@ -141,8 +185,7 @@ vFurMask = furMask;
 vFurPos = position;
 vFurNormal = normal;
 float gpLen = uFurLength * furMask;
-vec3 gpDroop = normalize(vec3(0.0, -0.45, -1.0)); // fur lies back toward the tail
-vec3 gpShell = position + normal * gpLen * gpLayer + gpDroop * gpLen * uDroop * gpLayer * gpLayer;
+vec3 gpShell = position + normal * gpLen * gpLayer + uFlow * gpLen * uDroop * gpLayer * gpLayer;
 transformed = gpBendPoint(gpShell);
 `)
 
@@ -154,6 +197,7 @@ uniform vec3 uTipColor;
 uniform float uTipStrength;
 uniform vec3 uMixColor;
 uniform float uMixRatio;
+uniform float uThinning;
 varying float vLayer;
 varying float vFurMask;
 varying vec3 vFurPos;
@@ -168,6 +212,8 @@ float gpHash(vec3 p) {
 if (vFurMask < 0.03) discard;
 vec3 gpCellPos = vFurPos * uDensity;
 vec3 gpCell = floor(gpCellPos);
+float gpMissing = 2.0 - smoothstep(0.3, 0.75, vFurMask) - smoothstep(0.03, 0.2, vFurMask); // sparser as it gets shorter
+if (gpHash(gpCell + 5.7) < uThinning * gpMissing) discard;
 vec3 gpLocal = fract(gpCellPos) - 0.5;
 vec3 gpN = normalize(vFurNormal);
 gpLocal -= dot(gpLocal, gpN) * gpN; // distance measured along the skin

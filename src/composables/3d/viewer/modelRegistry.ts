@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { createGuineaPigModel, updateGuineaPigAnimation } from '../../use3DGuineaPig'
 import { createGuineaPigV2 } from '../../3d-models/characters/guineaPigV2'
+import { createGuineaPigSculpt } from '../../3d-models/characters/guineaPigSculpt'
 import { COAT_PRESETS } from '../../3d-models/characters/guineaPigCoats'
 import { createHandModel, setHandPose } from '../../3d-models/use3DHand'
 import { createCucumberSlice, createCarrotStick } from '../../3d-models/food/vegetables'
@@ -20,7 +21,10 @@ import { createToyModel } from '../../3d-models/toys/chew-toys'
  *
  * Models that animate themselves set model.userData.update(dt). Models can
  * also publish named close-up targets in model.userData.focusPoints, which
- * the viewer offers next to "Whole model".
+ * the viewer offers next to "Whole model". Models loaded from a file return
+ * an empty group and set model.userData.ready, a promise the viewer waits for
+ * before framing them. Models that can walk set model.userData.walkSpeed; the
+ * viewer writes the wanted speed there and scrolls the floor by travelSpeed.
  */
 
 export interface FocusPoint {
@@ -52,6 +56,7 @@ export interface ModelCategory {
 
 // Guinea pig v2: one entry per coat preset, plus a v1/v2 comparison
 const GUINEA_PIG_V2_COATS: Array<{ key: string; name: string }> = [
+  { key: 'tricolor-black', name: 'Black Tricolor (from the sculpt)' },
   { key: 'tricolor', name: 'Tricolor (American)' },
   { key: 'self-cream', name: 'Self Cream' },
   { key: 'agouti-golden', name: 'Golden Agouti' },
@@ -61,6 +66,14 @@ const GUINEA_PIG_V2_COATS: Array<{ key: string; name: string }> = [
   { key: 'teddy-brindle', name: 'Teddy Brindle' },
 ]
 
+/** Pass the viewer's motion settings on to the v2 model inside a comparison */
+function updateComparedV2(group: THREE.Group, v2: THREE.Group, dt: number) {
+  v2.userData.holdPose = group.userData.holdPose
+  v2.userData.walkSpeed = group.userData.walkSpeed
+  ;(v2.userData.update as (dt: number) => void)(dt)
+  group.userData.travelSpeed = v2.userData.travelSpeed
+}
+
 function createV1V2Comparison(): THREE.Group {
   const group = new THREE.Group()
   const v1 = createGuineaPigModel()
@@ -68,10 +81,26 @@ function createV1V2Comparison(): THREE.Group {
   const v2 = createGuineaPigV2(COAT_PRESETS['self-cream']!)
   v2.position.x = 2.2
   group.add(v1, v2)
+  group.userData.walkSpeed = 0
   group.userData.update = (dt: number) => {
-    v2.userData.holdPose = group.userData.holdPose
-    ;(v2.userData.update as (dt: number) => void)(dt)
-    updateGuineaPigAnimation(v1, false, dt, false)
+    updateComparedV2(group, v2, dt)
+    updateGuineaPigAnimation(v1, group.userData.walkSpeed > 0, dt, false)
+  }
+  return group
+}
+
+function createSculptV2Comparison(): THREE.Group {
+  const group = new THREE.Group()
+  const sculpt = createGuineaPigSculpt()
+  sculpt.position.x = -1.6
+  const v2 = createGuineaPigV2(COAT_PRESETS['tricolor-black']!)
+  v2.position.x = 1.6
+  group.add(sculpt, v2)
+  group.userData.walkSpeed = 0
+  group.userData.ready = sculpt.userData.ready
+  group.userData.update = (dt: number) => {
+    updateComparedV2(group, v2, dt)
+    ;(sculpt.userData.update as (dt: number) => void)(dt)
   }
   return group
 }
@@ -90,6 +119,25 @@ function createHandHoldingFood(): THREE.Group {
 
 export const MODEL_REGISTRY: ModelCategory[] = [
   {
+    id: 'guinea-pig-sculpt',
+    label: 'Guinea Pig Sculpt',
+    icon: '🎨',
+    models: [
+      {
+        id: 'gp-sculpt',
+        name: 'Sculpt (black tricolor)',
+        description: 'Imported model with fur strands, breathing only',
+        factory: createGuineaPigSculpt,
+      },
+      {
+        id: 'gp-sculpt-compare',
+        name: 'Compare sculpt / v2',
+        description: 'Imported sculpt (left) next to the v2 prototype (right)',
+        factory: createSculptV2Comparison,
+      },
+    ],
+  },
+  {
     id: 'guinea-pig-v2',
     label: 'Guinea Pig v2',
     icon: '🧪',
@@ -103,7 +151,7 @@ export const MODEL_REGISTRY: ModelCategory[] = [
       ...GUINEA_PIG_V2_COATS.map(({ key, name }) => ({
         id: `gp-v2-${key}`,
         name,
-        description: 'Single-mesh body, shell fur, idle life',
+        description: 'Single-mesh body, shell fur, idle life, walks',
         factory: () => createGuineaPigV2(COAT_PRESETS[key]!),
       })),
       {
@@ -264,7 +312,7 @@ export const MODEL_REGISTRY: ModelCategory[] = [
   },
 ]
 
-export const DEFAULT_MODEL_ID = 'gp-v2-tricolor'
+export const DEFAULT_MODEL_ID = 'gp-v2-tricolor-black'
 
 export function findModel(id: string): ModelDefinition | undefined {
   for (const category of MODEL_REGISTRY) {

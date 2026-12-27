@@ -22,6 +22,7 @@ export type CoatPattern =
   | 'tricolor'
   | 'tortoiseshell'
   | 'dalmatian'
+  | 'collared'
 
 export interface CoatSpec {
   pattern: CoatPattern
@@ -33,7 +34,19 @@ export interface CoatSpec {
   tertiary: number
   ear: number
   skin: number
+  /** Lip color, a pinker skin color if not set */
+  lips?: number
+  /** Color of the lower lip's left end, when it differs from the rest */
+  lipPatch?: number
   eye: number
+  /** Inner ear skin (default: mostly the skin color) */
+  earInner?: number
+  /** Fur color along the ear's lower edge */
+  earFringe?: number
+  /** Back feet, when they differ from the front */
+  hindSkin?: number
+  /** Whisker colors, left and right */
+  whiskers?: [number, number]
   /** Fur length in world units */
   furLength: number
   /** How much strands droop/flow backward (0 = upright, plush) */
@@ -71,6 +84,12 @@ export const COAT_PRESETS: Record<string, CoatSpec> = {
   'tricolor': {
     pattern: 'tricolor', base: 0xd98a3a, secondary: 0x2a211c, tertiary: WHITE,
     ear: 0x3b2918, skin: 0xf2c2b8, eye: 0x120c0a, furLength: 0.15, furDroop: 0.4, seed: 7,
+  },
+  // Modeled on a real guinea pig: black, with a white blaze and an orange collar
+  'tricolor-black': {
+    pattern: 'collared', base: 0x161211, secondary: 0xd07a30, tertiary: WHITE,
+    ear: 0x4a332b, skin: 0x5e433b, eye: 0x0c0908, furLength: 0.115, furDroop: 0.55, seed: 7,
+    earInner: 0xc08e80, earFringe: 0xcf9a62, hindSkin: 0xb0703c, lips: 0x1e1b1b, lipPatch: 0xb0807a, whiskers: [0xf4efe8, 0x3a3330],
   },
   'himalayan': {
     pattern: 'himalayan', base: WHITE, secondary: 0x3a2c26, tertiary: WHITE,
@@ -129,6 +148,8 @@ export function coatColorAt(coat: CoatSpec, p: THREE.Vector3, target: THREE.Colo
   const tertiary = new THREE.Color(coat.tertiary)
 
   switch (coat.pattern) {
+    case 'collared':
+      return collaredColorAt(coat, p, target)
     case 'dutch': {
       // Colored rump and cheeks/ears, white saddle band and face blaze
       const rump = smoothstep(-0.2, -0.45, p.z)
@@ -140,14 +161,15 @@ export function coatColorAt(coat: CoatSpec, p: THREE.Vector3, target: THREE.Colo
     }
     case 'himalayan': {
       // White body with dark "points" on the nose
-      const nose = smoothstep(1.78, 2.0, p.z)
+      const nose = smoothstep(1.62, 1.86, p.z)
       return target.copy(base).lerp(secondary, nose)
     }
     case 'tricolor':
     case 'tortoiseshell': {
       // Blocky patches, the classic guinea pig patchwork
-      const n = valueNoise(p.x * 1.4 + 3.1, p.y * 1.4, p.z * 1.1, coat.seed)
-      const m = valueNoise(p.x * 1.1 - 7.3, p.y * 1.1, p.z * 0.9 + 2.0, coat.seed + 11)
+      const z = Math.min(p.z, 2.08) // the lip flaps take the color of the face behind them
+      const n = valueNoise(p.x * 1.4 + 3.1, p.y * 1.4, z * 1.1, coat.seed)
+      const m = valueNoise(p.x * 1.1 - 7.3, p.y * 1.1, z * 0.9 + 2.0, coat.seed + 11)
       target.copy(base)
       if (n < 0.42) target.lerp(secondary, smoothstep(0.44, 0.38, n))
       if (coat.pattern === 'tricolor' && m > 0.58) target.lerp(tertiary, smoothstep(0.56, 0.62, m))
@@ -160,6 +182,47 @@ export function coatColorAt(coat: CoatSpec, p: THREE.Vector3, target: THREE.Colo
     default:
       return target.copy(base)
   }
+}
+
+/**
+ * Black body with an orange collar behind the ears, a white nape patch, a
+ * white blaze from forehead to nose, and white on the left lip and chest.
+ */
+function collaredColorAt(coat: CoatSpec, p: THREE.Vector3, target: THREE.Color): THREE.Color {
+  const orange = new THREE.Color(coat.secondary)
+  const white = new THREE.Color(coat.tertiary)
+  // Wobble the lookup point so the marking edges look grown, not drawn
+  const wobble = (offset: number) =>
+    (valueNoise(p.x * 5.3 + offset, p.y * 5.3, p.z * 5.3, coat.seed) - 0.5) * 0.075
+  const x = p.x + wobble(0)
+  const y = p.y + wobble(11)
+  const z = p.z + wobble(23)
+  const inside = (distance: number, soft: number) => smoothstep(soft, -soft, distance)
+  target.set(coat.base)
+
+  // Collar: a slanted band over the shoulders, open at the chest
+  const band = Math.abs(z + 0.2 * (y - 1.19) - 0.535) - (0.315 + 0.05 * Math.sin(y * 4.1))
+  const legTop = 0.24 + 0.22 * smoothstep(0.5, 0.65, p.z) // front legs stay black
+  const chestGap = Math.max(smoothstep(0.29, 0.42, Math.abs(x)), smoothstep(0.93, 1.1, y))
+  target.lerp(orange, inside(band, 0.025) * smoothstep(legTop, legTop + 0.1, y) * chestGap)
+
+  const nape = Math.hypot(x / 0.36, (z - 0.7) / 0.29) - 1
+  target.lerp(white, inside(nape, 0.08) * smoothstep(1.44, 1.56, y))
+
+  // The blaze drifts toward the left on the forehead and widens to the nose
+  const blazeCenter = 0.076 * smoothstep(1.9, 1.22, z)
+  const blazeWidth = 0.045 + 0.034 * smoothstep(1.53, 1.95, z)
+  target.lerp(white, inside(Math.abs(x - blazeCenter) - blazeWidth, 0.018) * smoothstep(1.12, 1.22, z) * smoothstep(1.4, 1.47, y))
+
+  const lip = Math.hypot((x - 0.165) / 0.15, (y - 1.19 + 0.4 * (x - 0.153)) / 0.155) - 1
+  target.lerp(white, inside(lip, 0.15) * smoothstep(1.66, 1.78, z))
+
+  const chestWidth = 0.094 + 0.16 * Math.min(Math.max(y - 0.41, 0), 0.68)
+  const chest = Math.hypot((x - 0.128 - 0.25 * (0.765 - y)) / chestWidth, (y - 0.715) / 0.36) - 1
+  target.lerp(white, inside(chest, 0.18) * smoothstep(0.77, 0.88, z))
+
+  // A little orange low on the haunches
+  return target.lerp(orange, smoothstep(0.38, 0.26, y) * smoothstep(0, -0.17, z) * smoothstep(0.4, 0.5, Math.abs(x)))
 }
 
 /** Per-strand variation for the fur shader */
@@ -178,6 +241,9 @@ export function strandSettings(coat: CoatSpec): StrandSettings {
     settings.mixRatio = 0.4
   } else if (coat.pattern === 'brindle') {
     settings.mixRatio = 0.45
+  } else if (coat.pattern === 'collared') {
+    settings.sheen = 0.05 // a white sheen would turn the black gray
+    settings.mixColor.set(coat.base) // no stray orange strands in the black
   }
   return settings
 }
