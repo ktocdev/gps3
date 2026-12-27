@@ -34,6 +34,10 @@ export interface CoatSpec {
   tertiary: number
   ear: number
   skin: number
+  /** Lip color, a pinker skin color if not set */
+  lips?: number
+  /** Color of the lower lip's left end, when it differs from the rest */
+  lipPatch?: number
   eye: number
   /** Inner ear skin (default: mostly the skin color) */
   earInner?: number
@@ -85,7 +89,7 @@ export const COAT_PRESETS: Record<string, CoatSpec> = {
   'tricolor-black': {
     pattern: 'collared', base: 0x161211, secondary: 0xd07a30, tertiary: WHITE,
     ear: 0x4a332b, skin: 0x5e433b, eye: 0x0c0908, furLength: 0.115, furDroop: 0.55, seed: 7,
-    earInner: 0xb07f70, earFringe: 0xc87a38, hindSkin: 0xb0703c, whiskers: [0xf4efe8, 0x3a3330],
+    earInner: 0xc08e80, earFringe: 0xcf9a62, hindSkin: 0xb0703c, lips: 0x1e1b1b, lipPatch: 0xb0807a, whiskers: [0xf4efe8, 0x3a3330],
   },
   'himalayan': {
     pattern: 'himalayan', base: WHITE, secondary: 0x3a2c26, tertiary: WHITE,
@@ -163,8 +167,9 @@ export function coatColorAt(coat: CoatSpec, p: THREE.Vector3, target: THREE.Colo
     case 'tricolor':
     case 'tortoiseshell': {
       // Blocky patches, the classic guinea pig patchwork
-      const n = valueNoise(p.x * 1.4 + 3.1, p.y * 1.4, p.z * 1.1, coat.seed)
-      const m = valueNoise(p.x * 1.1 - 7.3, p.y * 1.1, p.z * 0.9 + 2.0, coat.seed + 11)
+      const z = Math.min(p.z, 2.08) // the lip flaps take the color of the face behind them
+      const n = valueNoise(p.x * 1.4 + 3.1, p.y * 1.4, z * 1.1, coat.seed)
+      const m = valueNoise(p.x * 1.1 - 7.3, p.y * 1.1, z * 0.9 + 2.0, coat.seed + 11)
       target.copy(base)
       if (n < 0.42) target.lerp(secondary, smoothstep(0.44, 0.38, n))
       if (coat.pattern === 'tricolor' && m > 0.58) target.lerp(tertiary, smoothstep(0.56, 0.62, m))

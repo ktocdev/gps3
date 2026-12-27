@@ -71,6 +71,8 @@ export interface ViewerSettings extends ViewState {
   shadows: boolean
   animate: boolean
   holdPose: boolean
+  /** Chin in the air; takes over from holdPose */
+  lookUp: boolean
   walking: boolean
   /** Model units per second */
   walkSpeed: number
@@ -112,6 +114,7 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
     shadows: true,
     animate: true,
     holdPose: false,
+    lookUp: false,
     walking: false,
     walkSpeed: 1.2,
     turntable: false,
@@ -123,6 +126,7 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
   const currentModel = shallowRef<ModelDefinition | undefined>(undefined)
   /** Whether the current model has a walk cycle */
   const canWalk = ref(false)
+  const canLookUp = ref(false)
 
   let scene: THREE.Scene | null = null
   let camera: THREE.PerspectiveCamera | null = null
@@ -321,6 +325,7 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
     currentModel.value = definition
     settings.model = definition.id
     canWalk.value = model.userData.walkSpeed !== undefined
+    canLookUp.value = model.userData.lookUp !== undefined
 
     focusOptions.value = [
       { value: WHOLE_MODEL_FOCUS, label: 'Whole model' },
@@ -591,6 +596,7 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
 
     if (model && settings.animate) {
       model.userData.holdPose = settings.holdPose
+      if (canLookUp.value) model.userData.lookUp = settings.lookUp
       if (canWalk.value) model.userData.walkSpeed = settings.walking ? settings.walkSpeed : 0
       const update = model.userData.update as ((dt: number) => void) | undefined
       if (update) update(delta)
@@ -656,6 +662,7 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
     focusOptions,
     currentModel,
     canWalk,
+    canLookUp,
     init,
     dispose,
     loadModel,
