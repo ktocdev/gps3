@@ -1,6 +1,6 @@
 ---
 source: src/composables/3d/viewer/modelRegistry.ts
-source_hash: 36aebfc4dbf9086e27eddb50c9824103fe98e3ec2be685704feafee8c617a3d0
+source_hash: 05ba3910011a38d0de684166751e5da5fc0ae2b40b7dfa6a545cc2015b94a931
 doc_class: generated-reference
 generated_by: anthropic/claude-sonnet-5
 ---
@@ -9,29 +9,37 @@ generated_by: anthropic/claude-sonnet-5
 
 `src/composables/3d/viewer/modelRegistry.ts`
 
-> Defines a static, categorized catalog of all 3D models (characters, food, containers, shelters, toys) that can be displayed in the debug/dev 3D model viewer, along with helper functions to look up a model definition by id.
+> Defines the catalog of 3D models (guinea pigs, hands, food, containers, shelters, toys) available in the debug/dev 3D model viewer, grouped into categories with factories and placement/animation metadata.
 
-Exports TypeScript interfaces `FocusPoint`, `ModelDefinition`, and `ModelCategory` describing the shape of registry entries. `ModelDefinition.factory` is a function returning a `THREE.Group`; entries may also specify `position`/`rotation` for viewer placement and an optional `animate(model, dt)` callback for per-frame animation (used when the model doesn't self-animate via `model.userData.update`).
+Exports typed interfaces (`FocusPoint`, `ModelDefinition`, `ModelCategory`) describing how the viewer should instantiate, place, and animate each model. `ModelDefinition.factory` returns a `THREE.Group`; models may self-animate via `model.userData.update(dt)`, expose `focusPoints` for camera targets, signal async readiness via `model.userData.ready` (a Promise), or expose `walkSpeed`/`travelSpeed` for walking models.
 
-The main export `MODEL_REGISTRY` is an array of `ModelCategory` objects, each with an id, label, icon, and list of models. Categories included: `guinea-pig-v2` (one model per coat preset in `COAT_PRESETS`, generated via `.map` over `GUINEA_PIG_V2_COATS`, plus a v1/v2 comparison and a no-fur low-tier variant), `characters` (v1 guinea pig with idle animation, open hand, gripping hand, hand holding food), `food` (carrot, cucumber, hay, pellets, lettuce), `containers` (bowl, water bottle, hay rack), `shelters` (igloo, tunnel), and `toys` (ball, stick).
+The file builds several composite factories:
+- `createV1V2Comparison`: places the legacy `createGuineaPigModel` (v1) and `createGuineaPigV2` side by side, syncing walk/hold-pose state between them each frame via `updateComparedV2`.
+- `createSculptV2Comparison`: places the imported sculpt model next to a v2 model, forwarding the sculpt's `userData.ready` promise to the group and updating both per frame.
+- `createHandHoldingFood`: composes a gripping hand model with a held food ball positioned for that hand's rotation.
 
-Two local helper factories build composite groups: `createV1V2Comparison()` places a v1 guinea pig at x=-2.2 and a v2 guinea pig (self-cream coat) at x=2.2 side by side, wiring `group.userData.update(dt)` to drive both models' animations (propagating `group.userData.holdPose` into the v2 model and calling `updateGuineaPigAnimation` for v1). `createHandHoldingFood()` builds a gripping hand plus a positioned orange food ball.
+`GUINEA_PIG_V2_COATS` is a static list mapping coat preset keys (from `COAT_PRESETS`) to display names, used to generate one registry entry per coat plus a no-fur low-tier variant.
 
-`DEFAULT_MODEL_ID` is the string `'gp-v2-tricolor'`, used by the viewer as the initial selection. `findModel(id)` linearly scans all categories' models arrays and returns the matching `ModelDefinition` or `undefined`.
+`MODEL_REGISTRY` is the main exported array of `ModelCategory` objects (guinea-pig-sculpt, guinea-pig-v2, characters, food, containers, shelters, toys), each containing an ordered list of `ModelDefinition`s with id, name, description, factory, and optional position/rotation/animate overrides.
+
+`DEFAULT_MODEL_ID` ('gp-v2-tricolor-black') is the viewer's initial selection.
+
+`findModel(id)` performs a linear search across all categories' models and returns the matching `ModelDefinition` or `undefined`.
 
 ## Exports
 
-- **FocusPoint** (type) — `interface FocusPoint { label: string; target: THREE.Vector3; radius: number }`: Describes a named close-up camera target (orbit point + fit radius) a model can expose via model.userData.focusPoints.
-- **ModelDefinition** (type) — `interface ModelDefinition { id, name, description?, factory: () => THREE.Group, position?, rotation?, animate?: (model, dt) => void }`: Shape of a single registry entry: factory builds the THREE.Group, optional placement overrides, and optional per-frame animate callback.
-- **ModelCategory** (type) — `interface ModelCategory { id, label, icon, models: ModelDefinition[] }`: Groups related ModelDefinitions under a labeled, iconified category for the viewer's UI.
-- **MODEL_REGISTRY** (constant) — `const MODEL_REGISTRY: ModelCategory[]`: The full static catalog of model categories and their models shown in the 3D viewer.
-- **DEFAULT_MODEL_ID** (constant) — `const DEFAULT_MODEL_ID: string`: Id of the model selected by default ('gp-v2-tricolor').
+- **FocusPoint** (type) — `interface FocusPoint { label: string; target: THREE.Vector3; radius: number }`: Describes a named close-up camera target within a model's local space.
+- **ModelDefinition** (type) — `interface ModelDefinition { id, name, description?, factory, position?, rotation?, animate? }`: Metadata and factory for a single viewer-selectable model, including optional viewer-driven placement and per-frame animation callback.
+- **ModelCategory** (type) — `interface ModelCategory { id: string; label: string; icon: string; models: ModelDefinition[] }`: A labeled, icon-tagged group of ModelDefinitions shown together in the viewer's category list.
+- **MODEL_REGISTRY** (constant) — `const MODEL_REGISTRY: ModelCategory[]`: The full catalog of categories and models available to the 3D viewer, covering guinea pig sculpt/v2 variants, characters, food, containers, shelters, and toys.
+- **DEFAULT_MODEL_ID** (constant) — `const DEFAULT_MODEL_ID: string = 'gp-v2-tricolor-black'`: The model id the viewer selects by default on load.
 - **findModel** (function) — `function findModel(id: string): ModelDefinition | undefined`: Searches all categories in MODEL_REGISTRY for a model with the given id and returns it, or undefined if not found.
 
 ## Internal dependencies
 
 - `../../use3DGuineaPig`
 - `../../3d-models/characters/guineaPigV2`
+- `../../3d-models/characters/guineaPigSculpt`
 - `../../3d-models/characters/guineaPigCoats`
 - `../../3d-models/use3DHand`
 - `../../3d-models/food/vegetables`
@@ -45,11 +53,10 @@ Two local helper factories build composite groups: `createV1V2Comparison()` plac
 - `../../3d-models/shelters/igloos`
 - `../../3d-models/shelters/tunnels`
 - `../../3d-models/toys/chew-toys`
-- `three`
 
 ## Notes
 
-- Non-null assertions (COAT_PRESETS[key]!) assume every key in GUINEA_PIG_V2_COATS exists in COAT_PRESETS; a mismatch would throw at runtime when building the model.
-- createV1V2Comparison's animation wiring assumes v2's userData.update exists and is callable without guarding, and silently relies on group.userData.holdPose being set externally by the viewer.
-- DEFAULT_MODEL_ID ('gp-v2-tricolor') must match an id actually generated in the guinea-pig-v2 category's coat map or findModel will return undefined for the default selection.
-- findModel performs a linear O(n) scan across all categories/models on every call; fine for a small static registry but not optimized for large catalogs.
+- DEFAULT_MODEL_ID ('gp-v2-tricolor-black') must match an id generated from GUINEA_PIG_V2_COATS ('tricolor-black' key); renaming/removing that coat key silently breaks the default selection since findModel would return undefined.
+- Comparison factories (createV1V2Comparison, createSculptV2Comparison) rely on the consuming viewer writing group.userData.holdPose/walkSpeed and reading group.userData.travelSpeed each frame; the per-model `update` closures mutate shared userData across the two sub-models.
+- createSculptV2Comparison forwards only the sculpt's userData.ready to the group, so the viewer must wait on that promise even though the v2 half is synchronously ready.
+- findModel does a linear scan over all categories/models on every call — fine for a small static registry but not optimized for frequent lookups.

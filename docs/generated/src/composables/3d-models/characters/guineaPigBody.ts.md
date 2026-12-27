@@ -1,40 +1,37 @@
 ---
 source: src/composables/3d-models/characters/guineaPigBody.ts
-source_hash: a0df55d38d3b5e742a6701778de39937edab9add8edc4277a39f0087277ff01e
+source_hash: 0be7d3019c3f2bfb17625deeccbabc219826e822bd9010da0c27a04172b1d06b
 doc_class: generated-reference
 generated_by: anthropic/claude-sonnet-5
 ---
 
-# Guinea Pig Body Geometry (SDF Shrink-Wrap)
+# Guinea pig body SDF and shrink-wrapped geometry
 
 `src/composables/3d-models/characters/guineaPigBody.ts`
 
-> Generates the base body mesh for the guinea pig 3D character by defining its shape as a signed distance field (SDF) of blended ellipsoids/capsules/boxes and shrink-wrapping a dense sphere onto that field, producing a single continuous, seamless mesh suitable for shell-fur rendering.
+> Procedurally defines the guinea pig's body shape as a signed distance field (SDF) built from blended ellipsoids, capsules and fine facial features (lips, mouth, nostrils, split), and exposes functions to build a shrink-wrapped sphere mesh conforming to that field for use as the body's base geometry.
 
-The file models the guinea pig torso, rump, shoulders, head, cheeks, chin, snout, nose, lips, mouth and belly as a union of primitive SDFs (`sdEllipsoid`, `sdCapsule`, `sdPitchedRoundBox`) smoothly blended via `smin`/`smax` with per-region blend radii (`BODY_BLEND`, `HEAD_BLEND`, `NECK_BLEND`, `LIP_BLEND`, `BELLY_HEIGHT`). `bodySdf(x,y,z)` evaluates the combined field: body ellipsoids blended together, head ellipsoids + pitched face box blended together, body+head blended at the neck, then nose pad/lip flaps/lower lip blended in, with the philtrum and mouth carved out via `smax` of negated capsule/ellipsoid distances, and a flattened belly clipped with `smax` against a horizontal plane.
-
-`bodyNormal` computes the surface normal via central-difference gradient of `bodySdf`. `rayToSurface` performs sphere-tracing-like marching (fixed step outward then binary search refinement) from an interior origin (`BODY_CENTER`) along a direction to find the zero-crossing surface point — this requires the body to be star-shaped around `BODY_CENTER`.
-
-`createBodyGeometry` builds and caches (module-level singleton `cachedGeometry`) a `THREE.SphereGeometry(1,160,128)` rotated so poles align with +Z (nose/tail axis, avoiding pinching on back/belly), then for every vertex: computes a direction from the sphere, warps the polar angle to pack more rings near the nose pole (face detail density), casts a ray from `BODY_CENTER` via `rayToSurface` to find the matching surface point, computes the normal there via `bodyNormal`, and overwrites the vertex position/normal in place. The result is cached and subsequent calls return `.clone()` so callers can safely add per-instance vertex colors without mutating the shared cached geometry.
-
-Several named constants/points (`NOSE_PAD`, `LIP_FLAPS`, `LOWER_LIP`, `MOUTH`, `PHILTRUM`, `BODY_CENTER`, `HEAD_CENTER`, `NECK_PIVOT`) are exported for reuse by sibling modules placing eyes, ears, or other features relative to this body.
+The SDF is composed in model space (+Z forward, +Y up, feet at y=0) from hand-tuned ellipsoid lists (TORSO_PARTS, HEAD_PARTS, LIMB_PARTS) smoothly blended via `smin`/`smax`, plus a capsule snout, a face slant plane cut, and a sideways face pinch (`faceWidth`). `sculptSdf` operates in sculpt units and mirrors the left-side-only data across X; `muzzleSdf` scales that up and adds the nose pad and lip flaps. Fine mouth features (lower lip, lip roots, split, nostrils) are laid onto the face surface via `faceDepth` (bisection search) and represented as 'bead paths' (`BeadPath`) of capsule chains (`sdPath`), cached in `cachedParts`/`muzzleParts()`. The mouth can be open (`openBodySdf`, using `closedHeight` to map an open-mouth vertex height back to its closed-mouth position) or closed (`bodySdf`, the main exported SDF combining muzzle, lips, split, nostril carving via smax, and a flat belly cut). `bodyNormal` computes gradients via finite differences; `rayToSurface` raymarches+bisects from an interior point (`BODY_CENTER`) along a direction to find the surface, used both for standalone feature placement (e.g. `nostrilPath`, `lowerTeethTip`) and for the main geometry build. `createBodyGeometry` builds a high-resolution UV sphere (poles reused for nose/tail), warps vertex directions to pack density near the muzzle, shrink-wraps each vertex onto `openBodySdf` via `rayToSurface`, then stores the closed-mouth position plus a per-vertex `mouthDrop` attribute recording how far it must move to reopen the mouth (for runtime animation). The geometry is built once and cached; callers get a clone so they can add per-coat vertex colors.
 
 ## Exports
 
-- **Ellipsoid** (type) — `interface Ellipsoid { c: Vec3; r: Vec3 }`: Shape descriptor: center `c` and per-axis radii `r` used by `sdEllipsoid` and throughout the body/head part lists.
-- **NOSE_PAD** (constant) — `const NOSE_PAD: Ellipsoid`: Ellipsoid defining the rounded nose pad at the snout tip.
-- **LIP_FLAPS** (constant) — `const LIP_FLAPS: Ellipsoid[]`: Two ellipsoids for the puffy upper-lip flaps under the nose.
-- **LOWER_LIP** (constant) — `const LOWER_LIP: Ellipsoid`: Ellipsoid for the small lower lip tucked under the flaps.
-- **MOUTH** (constant) — `const MOUTH: Ellipsoid`: Ellipsoid representing the mouth opening carved between lips.
-- **PHILTRUM** (constant) — `const PHILTRUM: { a: Vec3; b: Vec3; r: number }`: Capsule definition (two endpoints + radius) used to carve the vertical split under the nose between the lip flaps.
-- **BODY_CENTER** (constant) — `const BODY_CENTER: Vec3`: Interior point the body SDF must be star-shaped around; used as the origin for all surface ray casts in geometry generation.
-- **HEAD_CENTER** (constant) — `const HEAD_CENTER: Vec3`: Reference center point for placing eyes, ears, and nose on the head surface (used by other modules).
-- **NECK_PIVOT** (constant) — `const NECK_PIVOT: Vec3`: Pivot point the head rotates around for neck articulation.
-- **sdEllipsoid** (function) — `function sdEllipsoid(px: number, py: number, pz: number, e: Ellipsoid): number`: Signed distance from a point to an ellipsoid surface (approximate, standard SDF formula).
-- **bodySdf** (function) — `function bodySdf(x: number, y: number, z: number): number`: Signed distance from a point to the full guinea pig body surface, combining all body/head/face/lip primitives with smooth min/max blending and belly flattening.
-- **bodyNormal** (function) — `function bodyNormal(x: number, y: number, z: number, target?: THREE.Vector3): THREE.Vector3`: Computes outward surface normal at a point via central-difference gradient of `bodySdf`; writes into optional `target` vector.
-- **rayToSurface** (function) — `function rayToSurface(origin: Vec3, dir: Vec3, target?: THREE.Vector3): THREE.Vector3`: Marches from `origin` along normalized `dir` to find the first zero-crossing of `bodySdf` (step search then binary refinement), writing the hit point into optional `target`.
-- **createBodyGeometry** (function) — `function createBodyGeometry(): THREE.BufferGeometry`: Builds (once, cached module-level) a shrink-wrapped sphere geometry conformed to `bodySdf` with ray-cast positions and SDF-gradient normals; returns a clone of the cached geometry on each call so callers can mutate it (e.g., add vertex colors) independently.
+- **Ellipsoid** (type) — `interface Ellipsoid { c: Vec3; r: Vec3 }`: Ellipsoid center and radii used throughout the SDF composition.
+- **NOSE_SKIN** (constant) — `const NOSE_SKIN: Ellipsoid`: Bare skin patch around the nostrils, used elsewhere for texturing/coloring.
+- **LIP_FLAPS** (constant) — `const LIP_FLAPS: Ellipsoid[]`: Two ellipsoids for the upper-lip flaps (mirrored pair).
+- **MOUTH_OPEN** (constant) — `const MOUTH_OPEN: { drop, reach, chin, taper }`: Parameters controlling how far/wide the mouth opens and how the cavity tapers; consumed by animation code elsewhere.
+- **MOUTH_SHADOW** (constant) — `const MOUTH_SHADOW: { faceZ, halfWidth, bottom, top, from, to }`: Parameters describing where interior mouth shading fades, for shader/material use.
+- **BODY_CENTER** (constant) — `const BODY_CENTER: Vec3`: Interior origin point the body SDF is star-shaped around; used as ray origin for shrink-wrapping and feature placement.
+- **HEAD_CENTER** (constant) — `const HEAD_CENTER: Vec3`: Approximate head center for placing eyes, ears, nose.
+- **NECK_PIVOT** (constant) — `const NECK_PIVOT: Vec3`: Pivot point the head rotates around for neck animation.
+- **sdEllipsoid** (function) — `sdEllipsoid(px, py, pz, e: Ellipsoid): number`: Signed distance approximation from a point to an ellipsoid surface.
+- **lowerTeethTip** (function) — `lowerTeethTip(): Vec3`: Computes the position of the lower front teeth tips relative to the mouth edges.
+- **nostrilPath** (function) — `nostrilPath(): Vec3[]`: Returns points along the left nostril slit laid onto the face surface.
+- **MuzzleDistances** (type) — `interface MuzzleDistances { lowerLip: number; mouth: number; split: number; nostril: number }`: Bundle of signed distances to fine muzzle features at a point.
+- **muzzleDistances** (function) — `muzzleDistances(x, y, z): MuzzleDistances`: Computes distances to lower lip, mouth line, split and nostril features for carving/painting.
+- **bodySdf** (function) — `bodySdf(x, y, z): number`: Main signed distance function for the full closed-mouth guinea pig body, combining muzzle, lip roots, split, nostril carving and a flat belly cut.
+- **bodyNormal** (function) — `bodyNormal(x, y, z, target?: THREE.Vector3): THREE.Vector3`: Computes outward surface normal from the SDF gradient via finite differences.
+- **rayToSurface** (function) — `rayToSurface(origin: Vec3, dir: Vec3, target?: THREE.Vector3, sdf?: (x,y,z)=>number): THREE.Vector3`: Raymarches then bisects from an interior origin along a direction to find the first SDF surface crossing; defaults to bodySdf but accepts an alternate SDF (e.g. openBodySdf).
+- **createBodyGeometry** (function) — `createBodyGeometry(): THREE.BufferGeometry`: Builds (once, cached) a high-density UV sphere shrink-wrapped onto the open-mouth body SDF, stores closed-mouth vertex positions, computed normals, and a per-vertex 'mouthDrop' attribute for mouth-open animation. Returns a clone of the cached geometry each call.
 
 ## Internal dependencies
 
@@ -42,8 +39,9 @@ Several named constants/points (`NOSE_PAD`, `LIP_FLAPS`, `LOWER_LIP`, `MOUTH`, `
 
 ## Notes
 
-- `cachedGeometry` is a module-level singleton computed lazily on first `createBodyGeometry()` call; all callers share the same underlying geometry data but receive independent clones, so mutating attributes not already present (like adding a color attribute) is safe, but mutating the shared base would require re-deriving from `bodySdf`.
-- `rayToSurface` requires the body to be star-shaped around `BODY_CENTER` (every ray from that point must cross the surface exactly once going outward); the SDF design must preserve this invariant or geometry will be malformed.
-- The high-resolution base sphere (160x128 segments) combined with the per-vertex ray marching (step search + 12 binary-search iterations) makes `createBodyGeometry`'s first call computationally expensive; subsequent calls are cheap due to caching/cloning.
-- Vertex density is intentionally non-uniform: rings are packed ~2x denser toward the nose pole and looser toward the tail via a polar-angle warp, so UV/visual density is uneven by design.
-- Mouth/philtrum carving uses `smax` with negated distances rather than simple boolean subtraction, so the carve depth/sharpness is tunable via the blend constant (0.025/0.02) and interacts with the overall smooth blending of the rest of the field.
+- createBodyGeometry and muzzleParts both use module-level caches (cachedGeometry, cachedParts) that are never invalidated; createBodyGeometry returns a clone but the underlying computation only ever runs once per process.
+- bodySdf assumes the body is star-shaped around BODY_CENTER; rayToSurface relies on this for correct raymarching results.
+- The SDF data (ellipsoid positions/radii) only covers the +X side and is mirrored via Math.abs(x); editing one side's data affects both.
+- Fine facial features (lips, split, nostrils, mouth line) are only blended into bodySdf within a bounding box check (z>1.7, 0.9<y<1.6, |x|<0.3) for performance — changes to feature geometry outside that box will be silently ignored.
+- closedHeight and openBodySdf are tightly coupled: openBodySdf calls closedHeight to reinterpret an open-mouth y-coordinate against the closed bodySdf, then patches in cavity walls; changing one without the other will desync the open/closed mouth mapping used by the mouthDrop attribute.
+- MUZZLE_TILT and the vertex density warping in createBodyGeometry are tuned specifically to the sphere's pole placement (rotateX(PI/2)) and BODY_CENTER; altering BODY_CENTER or HEAD geometry constants could misalign vertex density packing.
