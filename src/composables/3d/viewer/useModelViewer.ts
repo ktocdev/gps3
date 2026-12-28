@@ -6,6 +6,7 @@ import { createLightingRig, type LightingRig } from '../rendering/lightingRig'
 import { createContactShadows, type ContactShadows } from '../rendering/contactShadows'
 import { RENDER_QUALITY_PRESETS, type RenderQuality } from '../rendering/renderQuality'
 import { DEFAULT_MODEL_ID, findModel, type FocusPoint, type ModelDefinition } from './modelRegistry'
+import { RUN_SPEED, WALK_SPEED } from '../../3d-models/characters/guineaPigWalk'
 
 /**
  * Engine behind the 3D model viewer: scene, orbit camera, view presets,
@@ -59,6 +60,8 @@ export interface ViewState {
   fov: number
 }
 
+export type ViewerGait = 'stand' | 'walk' | 'run'
+
 export interface ViewerSettings extends ViewState {
   quality: RenderQuality
   background: ViewerBackground
@@ -73,9 +76,11 @@ export interface ViewerSettings extends ViewState {
   holdPose: boolean
   /** Chin in the air; takes over from holdPose */
   lookUp: boolean
-  walking: boolean
+  /** Models that can walk: standing, walking or running on the spot */
+  gait: ViewerGait
   /** Model units per second */
   walkSpeed: number
+  runSpeed: number
   turntable: boolean
   turntableSpeed: number
 }
@@ -115,8 +120,9 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
     animate: true,
     holdPose: false,
     lookUp: false,
-    walking: false,
-    walkSpeed: 1.2,
+    gait: 'stand',
+    walkSpeed: WALK_SPEED,
+    runSpeed: RUN_SPEED,
     turntable: false,
     turntableSpeed: 2,
   })
@@ -456,7 +462,7 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
     // Grid lines are one unit apart, so wrapping by a unit is invisible
     if (grid) grid.position.z = -(walked % 1)
     if (!pebbles) return
-    pebbles.visible = settings.showGround && canWalk.value && settings.walking
+    pebbles.visible = settings.showGround && canWalk.value && settings.gait !== 'stand'
     if (!pebbles.visible) return
     const matrix = new THREE.Matrix4()
     const spots = pebbles.userData.spots as Array<{ x: number; z: number; size: number }>
@@ -597,7 +603,7 @@ export function useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>) {
     if (model && settings.animate) {
       model.userData.holdPose = settings.holdPose
       if (canLookUp.value) model.userData.lookUp = settings.lookUp
-      if (canWalk.value) model.userData.walkSpeed = settings.walking ? settings.walkSpeed : 0
+      if (canWalk.value) model.userData.walkSpeed = { stand: 0, walk: settings.walkSpeed, run: settings.runSpeed }[settings.gait]
       const update = model.userData.update as ((dt: number) => void) | undefined
       if (update) update(delta)
       else currentModel.value?.animate?.(model, delta)

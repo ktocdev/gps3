@@ -13,7 +13,7 @@ import {
   nostrilPath,
   type Ellipsoid,
 } from './guineaPigBody'
-import { coatColorAt, strandSettings, type CoatSpec } from './guineaPigCoats'
+import { coatColorAt, strandSettings, whiteHairsAt, type CoatSpec } from './guineaPigCoats'
 import { createEar, createEarParts, earClearance } from './guineaPigEar'
 import { createWalkCycle, type WalkLeg } from './guineaPigWalk'
 import { createBlobTexture } from '../../3d/rendering/contactShadows'
@@ -37,8 +37,8 @@ import {
  * blinking, nose wiggles, ear twitches and head look-arounds.
  *
  * Call model.userData.update(deltaSeconds) every frame. Set
- * model.userData.walkSpeed (model units per second) to make it walk on the
- * spot; whoever moves the model reads the eased speed from travelSpeed.
+ * model.userData.walkSpeed (model units per second) to make it walk, or run
+ * at higher speeds, on the spot; whoever moves the model reads the eased speed from travelSpeed.
  */
 
 export interface GuineaPigV2Options {
@@ -68,8 +68,8 @@ interface IdleState {
 const EYE_RADIUS = 0.092
 /** Left ear pose (the right mirrors it): the way it hangs, the way its face turns, and how deep its point sits in the head */
 const EAR_DROOP = {
-  tip: { x: 0.7, y: -0.71, z: -0.04 },
-  outward: { x: 0.72, y: 0.6, z: 0.36 },
+  tip: { x: 0.64, y: -0.74, z: 0.2 },
+  outward: { x: 0.72, y: 0.48, z: 0.5 },
   sink: 0.15,
 }
 /** Head contact shadow: distance in front of the neck pivot, and strength */
@@ -221,6 +221,7 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
   const position = geometry.attributes.position as THREE.BufferAttribute
   const colors = new Float32Array(position.count * 3)
   const furMask = new Float32Array(position.count)
+  const hairMark = new Float32Array(position.count)
   const closest = new THREE.Vector3()
   // Bare skin is painted straight onto the body; divide out the base layer's
   // darkening so it shows true
@@ -241,6 +242,7 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
   for (let i = 0; i < position.count; i++) {
     p.fromBufferAttribute(position, i)
     coatColorAt(coat, p, color)
+    hairMark[i] = whiteHairsAt(coat, p)
     colors[i * 3] = color.r
     colors[i * 3 + 1] = color.g
     colors[i * 3 + 2] = color.b
@@ -296,6 +298,7 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
   geometry.setAttribute('furMask', new THREE.BufferAttribute(furMask, 1))
+  geometry.setAttribute('hairMark', new THREE.BufferAttribute(hairMark, 1))
 
   // Base skin layer: darker than the fur tips so gaps between strands read as depth
   const bodyMaterial = new THREE.MeshStandardMaterial({
@@ -320,6 +323,7 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
       droop: coat.furDroop,
       density: 50,
       strands: strandSettings(coat),
+      hairMark: { color: coat.tertiary, around: coat.base },
     })
     const fur = new THREE.InstancedMesh(geometry, furMaterial, shellCount)
     fur.name = 'fur'
@@ -421,7 +425,7 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
   const ears: THREE.Object3D[] = []
 
   earPoses.forEach((pose, index) => {
-    const ear = createEar(earParts)
+    const ear = createEar(earParts, index === 1)
     ear.name = index === 0 ? 'leftEar' : 'rightEar'
     ear.position.copy(toHead(new THREE.Vector3().setFromMatrixPosition(pose)))
     ear.quaternion.setFromRotationMatrix(pose)
@@ -644,7 +648,7 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
       const twitch = index === state.earSide && state.earRemaining > 0
         ? Math.sin((0.25 - state.earRemaining) / 0.25 * Math.PI) * 0.35
         : 0
-      const flap = Math.sin(stepAngle * 2 - 0.9) * 0.07 * walk.amount // ears bounce with each step
+      const flap = Math.sin(stepAngle * 2 - 0.9) * lerp(0.03, 0.07, walk.run) * walk.amount // ears bounce with each step
       ear.rotation.x = base.x - twitch - flap
     })
 
@@ -675,9 +679,11 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
     state.yaw += (state.targetYaw - state.yaw) * follow
     state.pitch += (state.targetPitch - state.pitch) * follow
 
-    // While walking, look mostly where it's going and nod gently with the steps
-    const yaw = state.yaw * (1 - 0.6 * walk.amount)
-    const pitch = state.pitch * (1 - 0.6 * walk.amount) + Math.sin(stepAngle * 2 + 0.6) * 0.02 * walk.amount
+    // On the move, look mostly where it's going and nod gently with the steps
+    // Walking low, the nose stays near the floor and the face holds steady over the waddle
+    const low = walk.amount * (1 - walk.run)
+    const yaw = state.yaw * (1 - 0.6 * walk.amount) - bodyGroup.rotation.y * low
+    const pitch = state.pitch * (1 - 0.6 * walk.amount) + Math.sin(stepAngle * 2 + 0.6) * 0.02 * walk.amount + 0.12 * low
     head.rotation.set(pitch, yaw, 0, 'YXZ')
     headEuler.set(pitch, yaw, 0, 'YXZ')
     headMatrix.makeRotationFromEuler(headEuler)
@@ -706,7 +712,7 @@ export function createGuineaPigV2(coat: CoatSpec, options: GuineaPigV2Options = 
   }
 
   root.userData.update = update
-  /** Requested walking speed in model units per second (0 = stand) */
+  /** Requested speed in model units per second: 0 stands, WALK_SPEED walks, RUN_SPEED runs */
   root.userData.walkSpeed = 0
   /** Actual eased speed: move the model (or the floor) by this much */
   root.userData.travelSpeed = 0

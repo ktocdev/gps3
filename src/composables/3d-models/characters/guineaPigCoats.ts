@@ -184,6 +184,53 @@ export function coatColorAt(coat: CoatSpec, p: THREE.Vector3, target: THREE.Colo
   }
 }
 
+/** Share of white hairs near a marking's edge: solid inside, ending in a few stray hairs */
+function strayEdge(outside: number): number {
+  return Math.max(smoothstep(0.012, -0.012, outside), 0.12 * smoothstep(0.04, 0.015, outside))
+}
+
+/**
+ * White markings on the front of the collared coat (face stripe, left lip and
+ * chest): the share of hairs that are white (0 to 1) at a model-space point.
+ * The fur shader picks them hair by hair.
+ */
+export function whiteHairsAt(coat: CoatSpec, p: THREE.Vector3): number {
+  if (coat.pattern !== 'collared' || p.z < 0.7) return 0
+  return Math.max(blazeAt(coat, p), lipAndChestAt(coat, p))
+}
+
+/**
+ * Face stripe: full and soft-ended on the forehead, thin between the eyes, then
+ * wider again down to the nose, wandering toward the left on its way up.
+ */
+function blazeAt(coat: CoatSpec, p: THREE.Vector3): number {
+  if (p.z < 1 || p.y < 1.3) return 0
+  const { lerp } = THREE.MathUtils
+  const wobble = (scale: number, offset: number) => valueNoise(p.x * scale + offset, p.y * scale, p.z * scale, coat.seed) - 0.5
+  const forehead = smoothstep(1.72, 1.4, p.z)
+  const nose = smoothstep(1.78, 2.08, p.z)
+
+  const center = 0.085 * smoothstep(2.1, 1.25, p.z) + 0.014 * Math.sin(p.z * 9) + 0.03 * wobble(7, 40)
+  let halfWidth = 0.034 + 0.05 * forehead + 0.024 * nose + 0.024 * wobble(9, 60)
+  // Rounds off at the top and between the nostrils
+  halfWidth *= Math.sqrt(smoothstep(1.1, 1.3, p.z)) * lerp(1, 0.6, smoothstep(1.53, 1.45, p.y))
+  return strayEdge(Math.abs(p.x - center) - halfWidth) * smoothstep(1.1, 1.2, p.z) * smoothstep(1.4, 1.47, p.y)
+}
+
+/** The left lip flap, and a strip from under the chin down the chest */
+function lipAndChestAt(coat: CoatSpec, p: THREE.Vector3): number {
+  const wobble = (offset: number) => 0.075 * (valueNoise(p.x * 5.3 + offset, p.y * 5.3, p.z * 5.3, coat.seed) - 0.5)
+  const x = p.x + wobble(0)
+  const y = p.y + wobble(11)
+  const lip = Math.hypot((x - 0.165) / 0.15, (y - 1.19 + 0.4 * (x - 0.153)) / 0.155) - 1
+  const chestWidth = 0.094 + 0.16 * Math.min(Math.max(y - 0.41, 0), 0.68)
+  const chest = Math.hypot((x - 0.128 - 0.25 * (0.765 - y)) / chestWidth, (y - 0.715) / 0.36) - 1
+  return Math.max(
+    strayEdge(lip * 0.15) * smoothstep(1.68, 1.74, p.z),
+    strayEdge(chest * chestWidth) * smoothstep(0.8, 0.86, p.z),
+  )
+}
+
 /**
  * Black body with an orange collar behind the ears, a white nape patch, a
  * white blaze from forehead to nose, and white on the left lip and chest.
@@ -209,17 +256,7 @@ function collaredColorAt(coat: CoatSpec, p: THREE.Vector3, target: THREE.Color):
   const nape = Math.hypot(x / 0.36, (z - 0.7) / 0.29) - 1
   target.lerp(white, inside(nape, 0.08) * smoothstep(1.44, 1.56, y))
 
-  // The blaze drifts toward the left on the forehead and widens to the nose
-  const blazeCenter = 0.076 * smoothstep(1.9, 1.22, z)
-  const blazeWidth = 0.045 + 0.034 * smoothstep(1.53, 1.95, z)
-  target.lerp(white, inside(Math.abs(x - blazeCenter) - blazeWidth, 0.018) * smoothstep(1.12, 1.22, z) * smoothstep(1.4, 1.47, y))
-
-  const lip = Math.hypot((x - 0.165) / 0.15, (y - 1.19 + 0.4 * (x - 0.153)) / 0.155) - 1
-  target.lerp(white, inside(lip, 0.15) * smoothstep(1.66, 1.78, z))
-
-  const chestWidth = 0.094 + 0.16 * Math.min(Math.max(y - 0.41, 0), 0.68)
-  const chest = Math.hypot((x - 0.128 - 0.25 * (0.765 - y)) / chestWidth, (y - 0.715) / 0.36) - 1
-  target.lerp(white, inside(chest, 0.18) * smoothstep(0.77, 0.88, z))
+  target.lerp(white, whiteHairsAt(coat, p))
 
   // A little orange low on the haunches
   return target.lerp(orange, smoothstep(0.38, 0.26, y) * smoothstep(0, -0.17, z) * smoothstep(0.4, 0.5, Math.abs(x)))

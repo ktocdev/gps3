@@ -83,12 +83,22 @@
         <button
           v-if="canWalk"
           type="button"
-          :class="['model-viewer__view-button', { 'model-viewer__view-button--active': settings.walking }]"
-          :aria-pressed="settings.walking"
+          :class="['model-viewer__view-button', { 'model-viewer__view-button--active': settings.gait === 'walk' }]"
+          :aria-pressed="settings.gait === 'walk'"
           title="Walk on/off (M)"
-          @click="toggleWalking"
+          @click="toggleGait('walk')"
         >
           Walk
+        </button>
+        <button
+          v-if="canWalk"
+          type="button"
+          :class="['model-viewer__view-button', { 'model-viewer__view-button--active': settings.gait === 'run' }]"
+          :aria-pressed="settings.gait === 'run'"
+          title="Run on/off (N)"
+          @click="toggleGait('run')"
+        >
+          Run
         </button>
         <button
           v-if="canLookUp"
@@ -182,12 +192,22 @@
           <CheckboxField v-model="settings.holdPose" label="Hold head forward (P)" size="sm" />
           <CheckboxField v-if="canLookUp" v-model="settings.lookUp" label="Look up (U)" size="sm" />
           <template v-if="canWalk">
-            <CheckboxField v-model="settings.walking" label="Walk (M)" size="sm" />
+            <CheckboxField :model-value="settings.gait === 'walk'" label="Walk (M)" size="sm" @update:model-value="toggleGait('walk')" />
             <SliderField
-              v-if="settings.walking"
+              v-if="settings.gait === 'walk'"
               v-model="settings.walkSpeed"
               label="Walking speed"
-              :min="0.4"
+              :min="0.3"
+              :max="1.2"
+              :step="0.1"
+              size="sm"
+            />
+            <CheckboxField :model-value="settings.gait === 'run'" label="Run (N)" size="sm" @update:model-value="toggleGait('run')" />
+            <SliderField
+              v-if="settings.gait === 'run'"
+              v-model="settings.runSpeed"
+              label="Running speed"
+              :min="1.8"
               :max="5"
               :step="0.1"
               size="sm"
@@ -306,9 +326,10 @@ function selectModel(id: string) {
 
 // ---------- Motion ----------
 
-function toggleWalking() {
-  settings.walking = !settings.walking
-  if (settings.walking) settings.animate = true // walking needs the animation running
+/** Start walking or running, or stand still again */
+function toggleGait(gait: 'walk' | 'run') {
+  settings.gait = settings.gait === gait ? 'stand' : gait
+  if (settings.gait !== 'stand') settings.animate = true // moving needs the animation running
 }
 
 function toggleLookUp() {
@@ -385,7 +406,8 @@ function handleKey(event: KeyboardEvent) {
     case 'r': viewer.resetView(); break
     case 'p': settings.holdPose = !settings.holdPose; break
     case ' ': settings.animate = !settings.animate; break
-    case 'm': if (canWalk.value) toggleWalking(); break
+    case 'm': if (canWalk.value) toggleGait('walk'); break
+    case 'n': if (canWalk.value) toggleGait('run'); break
     case 'u': if (canLookUp.value) toggleLookUp(); break
     case 't': settings.turntable = !settings.turntable; break
     case 'g': settings.showGrid = !settings.showGrid; break

@@ -134,11 +134,14 @@ export interface FurOptions {
   flow?: THREE.Vector3Like
   /** Share of strands missing where the fur is short, so skin shows through */
   thinning?: number
+  /** Colors of a marking made of single hairs; "hairMark" is the share of them in the marking's color */
+  hairMark?: { color: THREE.ColorRepresentation, around: THREE.ColorRepresentation }
 }
 
 /**
  * Material for the fur shells. Needs a geometry with a float "furMask"
- * attribute (0 = bare skin, 1 = full-length fur) and vertex colors.
+ * attribute (0 = bare skin, 1 = full-length fur) and vertex colors. An optional
+ * float "hairMark" attribute mixes in the hairs of options.hairMark.
  */
 export function createFurMaterial(bend: HeadBendUniforms, options: FurOptions): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({
@@ -159,6 +162,8 @@ export function createFurMaterial(bend: HeadBendUniforms, options: FurOptions): 
     uMixRatio: { value: options.strands.mixRatio },
     uFlow: { value: new THREE.Vector3().copy(options.flow ?? { x: 0, y: -0.45, z: -1 }).normalize() },
     uThinning: { value: options.thinning ?? 0 },
+    uMarkColor: { value: new THREE.Color(options.hairMark?.color) },
+    uMarkAround: { value: new THREE.Color(options.hairMark?.around) },
   }
 
   material.onBeforeCompile = (shader) => {
@@ -168,12 +173,14 @@ export function createFurMaterial(bend: HeadBendUniforms, options: FurOptions): 
       .replace('#include <common>', /* glsl */ `#include <common>
 ${HEAD_BEND_GLSL}
 attribute float furMask;
+attribute float hairMark;
 uniform float uShellCount;
 uniform float uFurLength;
 uniform float uDroop;
 uniform vec3 uFlow;
 varying float vLayer;
 varying float vFurMask;
+varying float vHairMark;
 varying vec3 vFurPos;
 varying vec3 vFurNormal;
 `)
@@ -182,6 +189,7 @@ varying vec3 vFurNormal;
 float gpLayer = float(gl_InstanceID + 1) / uShellCount;
 vLayer = gpLayer;
 vFurMask = furMask;
+vHairMark = hairMark;
 vFurPos = position;
 vFurNormal = normal;
 float gpLen = uFurLength * furMask;
@@ -198,14 +206,25 @@ uniform float uTipStrength;
 uniform vec3 uMixColor;
 uniform float uMixRatio;
 uniform float uThinning;
+uniform vec3 uMarkColor;
+uniform vec3 uMarkAround;
 varying float vLayer;
 varying float vFurMask;
+varying float vHairMark;
 varying vec3 vFurPos;
 varying vec3 vFurNormal;
 float gpHash(vec3 p) {
   p = fract(p * 0.3183099 + 0.1);
   p *= 17.0;
   return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+// One layer of long, pointed hairs: x a random value per hair, y 1 on the hair and 0 beside it
+vec2 gpStreak(float across, float along, float seed) {
+  float u = across * 105.0;
+  float column = floor(u);
+  float t = along * 7.0 + 7.0 * gpHash(vec3(column, seed, 8.3));
+  float taper = sin(3.14159 * fract(t));
+  return vec2(gpHash(vec3(column, floor(t), seed)), step(abs(fract(u) - 0.5), 0.5 * taper));
 }
 `)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
@@ -222,6 +241,17 @@ if (vLayer > gpHeight) discard;
 float gpT = vLayer / gpHeight;
 // Gentle taper: soft, blunt plush strands rather than spikes
 if (length(gpLocal) > 0.64 * (1.0 - 0.5 * gpT)) discard;
+// Marking made of single hairs: fine streaks back over the head and down the
+// chin and chest, each one color
+if (vHairMark > 0.004) {
+  float gpAlong = 0.75 * (vFurPos.z - vFurPos.y);
+  vec2 gpTop = gpStreak(vFurPos.x + 0.16 * gpAlong, gpAlong, 3.1);
+  vec2 gpUnder = gpStreak(vFurPos.x - 0.16 * gpAlong, gpAlong, 9.4);
+  float gpHair = mix(gpUnder.x, gpTop.x, gpTop.y);
+  float gpMarked = smoothstep(-0.06, 0.06, vHairMark * 1.12 - 0.06 - gpHair);
+  vec3 gpMarkColor = uMarkColor * mix(0.78, 1.0, fract(gpHair * 13.7)); // hairs catch the light differently
+  diffuseColor.rgb = mix(diffuseColor.rgb, mix(uMarkAround, gpMarkColor, gpMarked), smoothstep(0.004, 0.04, vHairMark));
+}
 // Mixed-color hairs (roan, brindle) as a fine speckle that doesn't follow
 // strand boundaries, so contrasting strands don't stand out as spikes
 float gpMix = step(gpHash(floor(vFurPos * uDensity * 2.6) + 17.31), uMixRatio);
