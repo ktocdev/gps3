@@ -1,33 +1,32 @@
 ---
 source: src/composables/3d-models/characters/guineaPigEar.ts
-source_hash: 258c9a8d18d6c8996d937466fd20589a30b0ba26bdca64324c8d50d13f464ae8
+source_hash: f9b6240cf80d71729f77ed542b890536775020f67cf04008ab414aeb23cf2d27
 doc_class: generated-reference
 generated_by: anthropic/claude-sonnet-5
 ---
 
-# guineaPigEar.ts – procedural guinea pig ear geometry and materials
+# Guinea Pig Ear Geometry & Material Generator
 
 `src/composables/3d-models/characters/guineaPigEar.ts`
 
-> Generates the geometry, vertex-colored skin material, and shell-fur material for a guinea pig's ear, deforming a sphere into a soft drooping triangular shape with a smooth fur-to-bare-skin gradient, for use by the v2 guinea pig model builder.
+> Procedurally generates the geometry, vertex coloring, and fur-shell materials for a guinea pig's ear mesh, used by the v2 guinea pig model builder to construct front/back ear pairs with correct shape, shading, and fur falloff.
 
-The module builds an ear as a deformed unit sphere mesh in local space (origin at the ear's point, +Y toward the hanging lower edge, +Z away from the head). Key steps in `createEarParts`:
+Builds an ear shape by deforming a sphere: a `SphereGeometry` is rotated, stripped of UV/normal attributes, merged for shared vertices, then each vertex is remapped using parametric functions (`smoothTriangle`, `roundness`, `outline`, `lowerEdge`) that define a soft triangular outline with a curved lower edge and a folding crease along its length (`FOLD` settings) to create the cupped, scooped shape.
 
-- Create a high-res sphere, strip UV/normal attributes, run `mergeVertices` to dedupe, then remap each vertex's (x,y,z) using `outline(v)` (half-width profile along the ear, triangular near the point via `smoothTriangle`, elliptical/pointed near the lower edge per `LOWER_ROUNDNESS`) and a `drape` function for a slight downward/backward curl.
-- `lowerEdge(across)` is the inverse of `outline` used to measure distance from the lower edge (`aboveEdge`) so fur coverage follows the curved edge rather than a straight line.
-- Per-vertex color blending (pink inner skin, outer coat color, fringe color, root/head color) computed via smoothstep masks: `rooted` (blends into head fur color near the point), `corner` (fringe near upper corners), `under` (darker on the head-facing side). Produces two color sets: `skinColors` (bare skin mesh) and `furColors` (fur shell mesh), plus a `furMask` controlling shell density tapering toward fine hairs/bare edge.
-- Returns `EarParts` with base geometry+skin material (MeshStandardMaterial, vertex colors) and optional fur geometry+material built via `createFurMaterial`/`createHeadBendUniforms` from `./shellFur`, using `strandSettings(coat)` from `./guineaPigCoats`.
+Per-vertex, the code computes two color buffers (`skinColors` and `furColors`) blending pink inner-ear, outer coat color, fringe color, and the head's root fur color based on position (how close to the ear's point/root, how near the edges/corners, and which face is 'under' toward the head). A `furMask` float attribute controls fur density/length tapering, thinning near the bare lower edge.
 
-`createEar(parts)` assembles a THREE.Group: a shadow-casting/receiving Mesh for skin, plus (if fur present) an InstancedMesh of `furShells` instances for the shell-fur effect, excluded from AO and not frustum-culled.
+`createEarParts` returns shared geometry/materials usable for both ears (to avoid duplicate computation): a skin mesh geometry/material and, optionally, a cloned fur geometry plus a fur `InstancedMesh`-compatible material built via `createFurMaterial`/`createHeadBendUniforms` from `shellFur.ts`, parameterized with shell count, droop, flow direction, density, and thinning tied to the coat's strand settings.
 
-`earClearance(p)` is a standalone helper used elsewhere (likely the head mesh) to compute a 0–1 factor of how far a point is from being under the ear's bare flap, for trimming head fur beneath the ear.
+`createEar` instantiates the actual THREE.Group for one ear from shared `EarParts`: a skin `Mesh` plus an optional fur `InstancedMesh` (one instance per shell), with shadow/frustum settings and an `aoExclude` userData flag. Mirroring (for the opposite ear) is done by negating X scale on all children after creation.
+
+`earClearance` is a standalone helper exported for use elsewhere (likely the head/body fur generator) to determine how far a given point in ear-local space is from the ear's bare patch, used to trim overlapping head fur.
 
 ## Exports
 
-- **earClearance** (function) — `(p: THREE.Vector3) => number`: Given a point in ear local space, returns a smoothstep value (0 near, 1 far) indicating distance from the bare underside region of the ear flap; used to trim adjacent head fur.
-- **EarParts** (type) — `interface EarParts { geometry: THREE.BufferGeometry; skin: THREE.Material; fur: THREE.Material | null; furGeometry: THREE.BufferGeometry | null; furShells: number }`: Bundle of geometry and materials needed to build one ear mesh (and optional fur shell mesh).
-- **createEarParts** (function) — `(coat: CoatSpec, rootColor: THREE.Color, withFur: boolean) => EarParts`: Builds shared geometry/materials for an ear given a coat spec and the head's root fur color at the join point; optionally includes fur shell geometry/material when withFur is true.
-- **createEar** (function) — `(parts: EarParts) => THREE.Group`: Builds a THREE.Group containing the skin mesh and, if present, an InstancedMesh fur shell mesh from the given EarParts, ready to be positioned/rotated by the caller.
+- **earClearance** (function) — `(p: THREE.Vector3) => number`: Given a point in ear-local space, returns 0 if under the ear's bare lower region, ramping to 1 when clear of it; used to suppress head fur beneath the ear.
+- **EarParts** (type) — `interface EarParts { geometry: THREE.BufferGeometry; skin: THREE.Material; fur: THREE.Material | null; furGeometry: THREE.BufferGeometry | null; furShells: number }`: Bundle of shared geometry/materials produced once and reused for both ears of a guinea pig.
+- **createEarParts** (function) — `(coat: CoatSpec, rootColor: THREE.Color, withFur: boolean) => EarParts`: Builds the deformed sphere geometry, computes vertex colors/fur mask, and optionally constructs fur geometry/material. rootColor is the head's fur color at the ear-head join, used to blend the ear base seamlessly.
+- **createEar** (function) — `(parts: EarParts, mirrored: boolean) => THREE.Group`: Creates a THREE.Group containing a skin Mesh and optional fur InstancedMesh from shared EarParts; mirrored=true negates X scale for the opposite-side ear.
 
 ## Internal dependencies
 
@@ -38,7 +37,7 @@ The module builds an ear as a deformed unit sphere mesh in local space (origin a
 
 ## Notes
 
-- Geometry construction relies on vertex ordering/layout of THREE.SphereGeometry after rotateX and mergeVertices; the mapping from (y) to v and (x,z) to u/face assumes this specific sphere parameterization, so changing sphere segment counts or rotation could break the shape.
-- `outline` and `lowerEdge` are inverse functions of each other and must be kept in sync; changing one without the other breaks the fur-edge alignment.
-- Fur geometry is a full clone of the skin geometry with added 'color' and 'furMask' attributes; the base geometry's 'color' attribute is overwritten afterward with skinColors, so order of attribute assignment matters.
-- createEarParts always builds both skin and (optionally) fur geometries from the same deformed sphere; withFur=false skips fur material/geometry entirely, leaving fur and furGeometry null.
+- createEarParts disposes the intermediate sphere but not the merged geometry; callers are responsible for disposing returned geometries/materials.
+- EarParts is meant to be shared/computed once and reused between the left and right ear via createEar with mirrored flag, to avoid duplicate geometry generation.
+- Mirroring is done by scaling child meshes' X by -1 post-hoc rather than mirroring geometry data, which relies on material/lighting not caring about winding order flip (front/back face culling could be affected if not handled elsewhere).
+- furMask and vertex color blending logic encodes very specific tuned constants (HALF_WIDTH, LENGTH, FOLD, WIDEST, LOWER_ROUNDNESS) — changing these requires re-tuning the visual shape/fur falloff together.

@@ -1,26 +1,30 @@
 ---
 source: src/composables/3d-models/characters/guineaPigV2.ts
-source_hash: 51689d7a9178fe77995a7252c02a7cf3d98c6128126fbe942ddc93709ab137b6
+source_hash: 7daf5a73f5f8b791d06e89977cc31e8daeecab60979e2264f58b9737bdff9be0
 doc_class: generated-reference
 generated_by: anthropic/claude-sonnet-5
 ---
 
-# Guinea Pig v2 3D Model
+# Guinea Pig V2 Character Model (prototype)
 
 `src/composables/3d-models/characters/guineaPigV2.ts`
 
-> Builds a procedurally-generated, animated guinea pig character mesh (body, fur, face features, ears, legs/feet) for use in a Three.js scene, intended currently for a model viewer prototype.
+> Builds a detailed, animated 3D guinea pig model (body, fur, face features, legs/feet, idle behaviors, and walk cycle) as a THREE.Group for use in a 3D model viewer, driven by coat color/pattern specs.
 
-The module exports `createGuineaPigV2(coat, options)` which assembles a THREE.Group hierarchy: a root containing a bodyGroup (breathing-scaled plush body with shell fur), a head group (rotatable for bend/look-around), eyes, ears, nostrils, teeth, whiskers, a floor-tracking head contact shadow, and a legs group with procedurally built front/hind legs and feet using a walk cycle from `guineaPigWalk`.
+The main entry point `createGuineaPigV2(coat, options)` assembles a THREE.Group hierarchy:
 
-Key construction steps: body geometry comes from `createBodyGeometry` (guineaPigBody.ts); vertex colors and a `furMask` attribute are computed per-vertex using `coatColorAt` and distance functions to carve bare-skin regions (nose pad, lip split, mouth, nostrils, eye clearance, ear clearance). A base skin material (darkened) plus an optional instanced shell-fur material (`createFurMaterial`) render the fur illusion via `shellCount` layers. Head-bend uniforms (`createHeadBendUniforms`) let shaders deform vertices/normals as the head rotates (`applyBodySkin`, `createHeadBendDepthMaterial`, `createFurVolumeNormalMaterial`). Eyes use custom almond-shaped dome/rim geometries with clearcoat material and catchlight. Ears/teeth/whiskers/nostrils are positioned via anchor rays onto the body surface (`rayToSurface`, `bodyNormal`) and local coordinate transforms relative to the head pivot (NECK_PIVOT). Legs/feet are built with helper functions `addLeg`, `addFoot`, `addAnkle` that generate tapered cylinder/capsule/sphere geometries with per-vertex color gradients fading from fur to skin color.
-
-Animation state is held in a per-instance `IdleState` object (closure) driving breathing, blinking, nose wiggle, ear twitch, and head look-around/yaw-pitch targeting with exponential easing. The returned root's `userData.update(dt)` function is the single per-frame entry point: it updates breathing scale, calls `walk.update`, animates blink/nose/ear timers, computes head yaw/pitch (blended with walk phase for nodding), updates mouth-open shader uniform and teeth transform based on head pitch, and repositions the head contact shadow. `userData.walkSpeed`, `travelSpeed`, `holdPose`, `lookUp`, and `focusPoints` are the public runtime control surface consumed by the model viewer.
+- **Body**: generated from `createBodyGeometry()` (external geometry builder), with per-vertex colors computed via `coatColorAt`/`whiteHairsAt`, and a `furMask` attribute that trims fur around eyes, ears, muzzle, lips, nostrils, belly. A base skin mesh plus an optional `InstancedMesh` fur shell layer (via `createFurMaterial`) render the plush coat. Head-bend shader uniforms (`createHeadBendUniforms`) let shaders react to head rotation/mouth-open state.
+- **Head features**: a `head` Group pivoting at `NECK_PIVOT` holds eyes (procedurally built almond-shaped dome geometries with eyelid rims and catchlights), ears (delegated to `guineaPigEar.ts`, positioned via droop/outward basis matrices), nostril slit linings, lower front teeth (custom chisel-shaped sphere-derived geometry), and whiskers (cylinders fanned from muzzle anchors).
+- **Legs/feet**: built outside the body group so they don't bob with breathing; front legs/feet (4 toes) and hind legs/feet (3 toes, longer palm) with tapered color-graded leg meshes, splayed toe groups with claws, and ankle joints. Leg endpoints are registered as `WalkLeg` objects consumed by `createWalkCycle`.
+- **Head contact shadow**: a tracked blob-shadow plane that follows head yaw/position so the face always appears grounded.
+- **Idle/animation state**: an `IdleState` object drives breathing (body scale pulsing), blinking, nose wiggle/nostril flare, ear twitch, and head look-around (yaw/pitch) with eased interpolation. Walking is delegated to `walk.update()`, influencing head yaw/pitch damping and ear bounce via `stepAngle`.
+- Mouth opening is driven by head pitch (chin up triggers lip-part via smoothstep over `LIPS_PART`), animating teeth position/scale/rotation and shader `uMouthOpen` uniform.
+- The whole animation is driven by calling `root.userData.update(deltaSeconds)` each frame; `root.userData.walkSpeed`, `holdPose`, `lookUp` are external control knobs, and `root.userData.travelSpeed`/`focusPoints` are outputs for callers (e.g. model viewer).
 
 ## Exports
 
-- **GuineaPigV2Options** (type) — `interface GuineaPigV2Options { shellCount?: number }`: Options for model creation; shellCount controls number of instanced fur shell layers (0 disables fur).
-- **createGuineaPigV2** (function) — `function createGuineaPigV2(coat: CoatSpec, options?: GuineaPigV2Options): THREE.Group`: Builds and returns the full guinea pig THREE.Group, including body, fur, face features, legs, walk cycle, and idle animation. The returned group exposes userData.update(dt: number), userData.walkSpeed, userData.travelSpeed, userData.holdPose, userData.lookUp, and userData.focusPoints for runtime control by the caller.
+- **GuineaPigV2Options** (type) — `interface GuineaPigV2Options { shellCount?: number }`: Options for model creation; shellCount sets fur shell layer count (0 disables fur).
+- **createGuineaPigV2** (function) — `function createGuineaPigV2(coat: CoatSpec, options?: GuineaPigV2Options): THREE.Group`: Builds and returns the full guinea pig THREE.Group, including body, fur, face features, legs/feet, idle animation state, and userData control/update hooks (update, walkSpeed, travelSpeed, holdPose, lookUp, focusPoints).
 
 ## Internal dependencies
 
@@ -30,13 +34,13 @@ Animation state is held in a per-instance `IdleState` object (closure) driving b
 - `./guineaPigWalk`
 - `../../3d/rendering/contactShadows`
 - `./shellFur`
-- `three`
 
 ## Notes
 
-- Caller must invoke model.userData.update(deltaSeconds) every frame or the model will not animate (idle life, walk, head bend, shadow tracking all depend on this).
-- Mouth lip-parting and teeth visibility are driven purely by head pitch (via LIPS_PART smoothstep), not by an explicit 'talking' state — look-up triggers mouth opening as a side effect.
-- Vertex furMask/colors computation is tightly coupled to exact geometry producers (NOSE_SKIN, LIP_FLAPS, MOUTH_OPEN, muzzleDistances, nostrilPath) from guineaPigBody.ts; changing those anchors without updating mask thresholds here will misalign bare-skin regions.
-- Ear positioning depends on precomputed EAR_DROOP constants and matrix inversion (toEar) used both for fur masking (earClearance) and ear mesh placement — these must stay in sync.
-- headShadow.raycast is intentionally a no-op to avoid intercepting pointer events; removing this would change click/hover behavior in the viewer.
-- Random per-instance idle timers (blink, nose, ear, look) mean two created instances will not animate in sync.
+- Must call model.userData.update(deltaSeconds) every frame; animation (breathing, blinking, walking, head look, mouth) will not progress otherwise.
+- Mouth opens automatically based on head pitch (chin tipped back past LIPS_PART thresholds) rather than any explicit expression control.
+- root.userData.lookUp and holdPose are mutually-influencing external flags read each frame; lookUp forces chin-up pose and overrides random look-around until released, then forces a return-to-center before resuming randomness.
+- Fur shell count of 0 disables the InstancedMesh fur layer and changes body skin shading (baseShade/lift calculations branch on shellCount > 0).
+- Leg/foot meshes are added to a separate legsGroup outside bodyGroup specifically so breathing scale doesn't affect planted feet.
+- Eye, tooth, and almond geometries are shared (not cloned) across left/right/instances via shared BufferGeometry references, only materials/transforms differ.
+- Head shadow opacity scales down as root.position.y (hop height) increases, assuming caller sets root.position.y for jumps.

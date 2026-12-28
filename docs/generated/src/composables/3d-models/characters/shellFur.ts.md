@@ -1,46 +1,39 @@
 ---
 source: src/composables/3d-models/characters/shellFur.ts
-source_hash: aa85da7c5f7a966c526c7df1b8c23b352088f7881afda46d40eacf9b608ea713
+source_hash: 9866d9fc401c7deaa71413618c16c94c42acb66125f57f9d4ad6aab1001e0585
 doc_class: generated-reference
 generated_by: anthropic/claude-sonnet-5
 ---
 
-# shellFur.ts — guinea pig head-bend & shell-fur shader patches
+# shellFur.ts — guinea pig head-bend & shell fur shader patches
 
 `src/composables/3d-models/characters/shellFur.ts`
 
-> Provides shader-patching utilities that give the v2 guinea pig model a vertex-shader head bend (since body and head are one mesh) and an instanced 'shell fur' rendering technique, including supporting materials for AO and shadow passes.
+> Provides shader-patching utilities that implement the v2 guinea pig's head-bend vertex deformation and instanced shell-fur rendering technique, by injecting GLSL into stock Three.js materials via onBeforeCompile.
 
-The file works by injecting GLSL snippets into stock three.js materials via `material.onBeforeCompile`, keyed with `customProgramCacheKey` to avoid shader cache collisions.
-
-- `createHeadBendUniforms` builds a uniform set (`uHeadRot`, `uNeckPivot`, `uMouthOpen`) shared across body/fur/eye materials so everything bends together.
-- `HEAD_BEND_GLSL` is a shared GLSL block defining `gpHeadWeight` (smoothstep weight by forward z), `gpBendPoint` (rotates vertex around neck pivot, applies mouth-drop offset) and `gpBendNormal`.
-- `applyHeadBend` patches a material's vertex shader to use these functions for `transformed` position and `objectNormal`.
-- `applyBodySkin` layers on top of `applyHeadBend`: adds a varying `vSkinPos`, and in the fragment shader computes a per-pixel mouth-interior shadow by projecting the skin position onto rays from `BODY_CENTER` toward `MOUTH_SHADOW.faceZ`, darkening `outgoingLight` inside the mouth bounds.
-- `createFurVolumeNormalMaterial` builds a `MeshNormalMaterial` for an AO pass, inflating vertices outward by `furMask * furLength` so AO hugs the visible fur silhouette (actual shell meshes excluded from AO).
-- `createHeadBendDepthMaterial` builds a `MeshDepthMaterial` (RGBA depth packing) with head bend applied, for shadow maps.
-- `FurOptions` config (shellCount, furLength, droop, density, strand settings, flow, thinning) drives `createFurMaterial`, which builds a `MeshStandardMaterial` rendered as an InstancedMesh (N shells). Vertex shader pushes each instance's vertices outward along the normal scaled by `furMask`/layer index, with droop along a flow vector. Fragment shader uses a 3D hash-based grid (strand cells) to discard fragments outside a strand's tapered radius/height, creating a random instance-independent plush strand pattern, blends in tip color/sheen/mix color by layer depth, and discards thinning fraction of strands where `furMask` is low (sparser near skin).
+The file centers on a shared GLSL snippet (HEAD_BEND_GLSL) that rotates vertices around a neck pivot (weighted by a smoothstep on z-position) and applies a mouth-open drop, so a single body mesh can have an articulated head without separate bones. `createHeadBendUniforms` builds the uniform bag (`uHeadRot`, `uNeckPivot`, `uMouthOpen`) shared across materials. `applyHeadBend` patches any THREE.Material's vertex shader to use this bending for position and normal. `applyBodySkin` layers on top of head bend: it tracks model-space position in a varying and, in the fragment shader, computes whether a fragment lies inside the mouth cavity (using MOUTH_SHADOW/BODY_CENTER constants) to darken it, simulating ambient occlusion inside the mouth that real-time shadow maps can't resolve. `createFurVolumeNormalMaterial` builds a MeshNormalMaterial for an AO pass that inflates the body along normals by furLength*furMask to approximate the fur's visual envelope, while keeping head bend. `createHeadBendDepthMaterial` makes a MeshDepthMaterial that also follows head bend so shadow maps match the bent head. `createFurMaterial` is the core: it configures a MeshStandardMaterial rendered as an InstancedMesh (N shell layers via gl_InstanceID), pushing each layer outward along the normal by furLength*furMask*layerFraction plus a droop offset along a flow vector. Fragment shader discards fragments outside a procedural 3D strand grid (based on hashed cell lookups keyed by position*density), creating individual tapered hair strands, with optional thinning (sparser near short fur), tip coloring/sheen, color mixing (roan/brindle speckle), and a special-case hairMark streak pattern for single-color marking strands. Each material sets a unique customProgramCacheKey to avoid Three.js shader cache collisions.
 
 ## Exports
 
-- **HeadBendUniforms** (type) — `interface HeadBendUniforms { uHeadRot, uNeckPivot, uMouthOpen }`: Uniform value bag shared by all materials that must follow the head bend/mouth open animation.
-- **createHeadBendUniforms** (function) — `(pivot: THREE.Vector3Like) => HeadBendUniforms`: Creates a fresh HeadBendUniforms object initialized with identity rotation and given neck pivot.
-- **applyHeadBend** (function) — `(material: THREE.Material, uniforms: HeadBendUniforms) => void`: Patches material.onBeforeCompile to rotate vertices/normals around the neck pivot per uniforms; sets customProgramCacheKey 'gp-head-bend'.
-- **applyBodySkin** (function) — `(material: THREE.Material, uniforms: HeadBendUniforms) => void`: Wraps applyHeadBend and adds a per-pixel mouth-interior shadow in the fragment shader using BODY_CENTER/MOUTH_SHADOW constants; cache key 'gp-body-skin'.
-- **createFurVolumeNormalMaterial** (function) — `(uniforms: HeadBendUniforms, furLength: number) => THREE.MeshNormalMaterial`: Builds a normal material for the AO pass that inflates vertices by furMask*furLength and applies head bend; cache key 'gp-fur-volume-normal'.
-- **createHeadBendDepthMaterial** (function) — `(uniforms: HeadBendUniforms) => THREE.MeshDepthMaterial`: Builds an RGBA-depth-packed MeshDepthMaterial with head bend applied for correct shadow-map rendering; cache key 'gp-head-bend-depth'.
-- **FurOptions** (type) — `interface FurOptions { shellCount, furLength, droop, density, strands: StrandSettings, flow?, thinning? }`: Configuration for the shell fur material: shell layer count, fur length, droop amount, strand grid density, strand color/sheen settings, flow direction, and thinning fraction.
-- **createFurMaterial** (function) — `(bend: HeadBendUniforms, options: FurOptions) => THREE.MeshStandardMaterial`: Builds the instanced shell-fur material: vertex shader offsets each instance outward/droops by layer index using gl_InstanceID; fragment shader discards fragments outside hashed strand cells to form tapered plush strands, blends tip/mix colors and sheen, darkens roots. Requires geometry with a 'furMask' float attribute and vertex colors. Cache key 'gp-shell-fur'.
+- **HeadBendUniforms** (type) — `interface HeadBendUniforms { uHeadRot, uNeckPivot, uMouthOpen }`: Uniform bag type for head-bend shaders: rotation matrix, neck pivot point, and mouth-open scalar (0 closed, 1 open).
+- **createHeadBendUniforms** (function) — `(pivot: THREE.Vector3Like) => HeadBendUniforms`: Constructs a fresh HeadBendUniforms object initialized with identity rotation, given pivot point, and mouthOpen=0.
+- **applyHeadBend** (function) — `(material: THREE.Material, uniforms: HeadBendUniforms) => void`: Patches a material's onBeforeCompile to inject HEAD_BEND_GLSL and bend vertex position/normal around the neck pivot; sets a cache key 'gp-head-bend'.
+- **applyBodySkin** (function) — `(material: THREE.Material, uniforms: HeadBendUniforms) => void`: Builds on applyHeadBend to add mouth-interior shadow darkening computed per-fragment from model-space position relative to MOUTH_SHADOW/BODY_CENTER constants; cache key 'gp-body-skin'.
+- **createFurVolumeNormalMaterial** (function) — `(uniforms: HeadBendUniforms, furLength: number) => THREE.MeshNormalMaterial`: Creates a MeshNormalMaterial (no blending) for an AO buffer, inflating the body along its normal by furLength*furMask while following head bend; requires a 'furMask' attribute; cache key 'gp-fur-volume-normal'.
+- **createHeadBendDepthMaterial** (function) — `(uniforms: HeadBendUniforms) => THREE.MeshDepthMaterial`: Creates a MeshDepthMaterial (RGBADepthPacking) that follows head bend so shadow maps match the bent head; cache key 'gp-head-bend-depth'.
+- **FurOptions** (type) — `interface FurOptions { shellCount, furLength, droop, density, strands, flow?, thinning?, hairMark? }`: Configuration for createFurMaterial: shell layer count, max fur length, droop amount, strand grid density, StrandSettings (sheen/tipColor/tipStrength/mixColor/mixRatio), optional flow direction, thinning share, and optional single-hair marking colors.
+- **createFurMaterial** (function) — `(bend: HeadBendUniforms, options: FurOptions) => THREE.MeshStandardMaterial`: Builds the instanced shell-fur MeshStandardMaterial: vertex shader pushes each shell layer (gl_InstanceID) outward along the normal plus droop, combined with head bend; fragment shader procedurally discards non-strand fragments using a 3D hashed grid keyed by uDensity, applies thinning, tip/mix/sheen coloring, and an optional single-hair streak marking pattern; requires geometry with 'furMask', vertex colors, and optional 'hairMark' attribute; cache key 'gp-shell-fur'.
 
 ## Internal dependencies
 
 - `three`
-- `./guineaPigCoats (StrandSettings)`
-- `./guineaPigBody (BODY_CENTER, MOUTH_SHADOW)`
+- `./guineaPigCoats (StrandSettings type)`
+- `./guineaPigBody (BODY_CENTER, MOUTH_SHADOW constants)`
 
 ## Notes
 
-- Relies on three.js internal shader chunk names (#include <common>, <begin_vertex>, <beginnormal_vertex>, <color_fragment>, <opaque_fragment>) staying stable across the three.js version used; upgrading three could break these string replacements silently.
-- createFurMaterial requires the geometry to have a 'furMask' float attribute and vertex colors, and is intended to be used with an InstancedMesh (relies on gl_InstanceID) with instance count == options.shellCount.
-- All patched materials set customProgramCacheKey to a fixed string, so two materials sharing the same key but different uniform sets/options would incorrectly share a compiled shader program — callers must ensure distinct options map to distinct material instances appropriately (cache key doesn't vary with furLength/shellCount/etc.).
-- applyBodySkin and createFurVolumeNormalMaterial depend on exact constant values from guineaPigBody (BODY_CENTER, MOUTH_SHADOW) baked into the shader as literals via toFixed(4), so changing those constants requires material recreation, not just uniform updates.
+- Materials rely on geometry having specific custom attributes ('mouthDrop', 'furMask', 'hairMark') that must be set up elsewhere; missing attributes will break shader compilation.
+- createFurMaterial expects to be used with an InstancedMesh since it reads gl_InstanceID in the vertex shader.
+- Each patch function overwrites material.customProgramCacheKey and onBeforeCompile; applyBodySkin and createFurVolumeNormalMaterial compose by calling the previously-set onBeforeCompile (bendHead) internally, so call order/composition matters if reused.
+- Numeric constants from MOUTH_SHADOW/BODY_CENTER are baked directly into the GLSL string via toFixed(4), so changing those constants requires material recompilation, not just values.
+- All uniforms objects are merged into shader.uniforms via Object.assign in onBeforeCompile, so the same HeadBendUniforms instance can be shared/mutated externally to animate head rotation/mouth open across multiple materials simultaneously.

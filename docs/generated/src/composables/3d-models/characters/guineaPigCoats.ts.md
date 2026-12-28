@@ -1,34 +1,43 @@
 ---
 source: src/composables/3d-models/characters/guineaPigCoats.ts
-source_hash: 3684537620624a19eb4e259c3e2d4b985fc24785a5717bc2dea2528c92d73ebe
+source_hash: 10d03ceca85ac083a4ce62e35bb9638956fe6d5a866a1cf2b109db325e6f017b
 doc_class: generated-reference
 generated_by: anthropic/claude-sonnet-5
 ---
 
-# guineaPigCoats.ts — coat pattern and fur variation definitions
+# guineaPigCoats.ts — procedural coat pattern definitions
 
 `src/composables/3d-models/characters/guineaPigCoats.ts`
 
-> Defines the data model and procedural generation logic for guinea pig fur coat appearances (colors, markings, and per-strand shader variation) used by the v2 guinea pig 3D model, including a set of named presets matching the pet store's furPattern values.
+> Defines the data-driven coat specifications and procedural color/pattern functions used to render varied guinea pig fur appearances (regional markings and per-strand fur variation) for the v2 guinea pig 3D model.
 
-Exposes `CoatPattern` (union of supported pattern names) and `CoatSpec` (full color/geometry spec for a coat: base/secondary/tertiary colors, ear/skin/eye colors, optional overrides like lips/whiskers/hindSkin, fur length/droop, and a seed for per-individual patch variation). `COAT_PRESETS` is a record of hand-tuned named coats (e.g. 'self-cream', 'agouti-golden', 'tricolor-black') each referencing a CoatPattern and color set.
+This module exports types (`CoatPattern`, `CoatSpec`, `StrandSettings`), a preset table `COAT_PRESETS` of named coat configurations, and functions that compute colors/markings at arbitrary model-space points.
 
-Internally implements a small seeded 3D value-noise generator (`hash3`, `smooth`, `valueNoise`) and a `smoothstep` helper used to build soft-edged procedural regions in model space.
+### Noise utilities
+`hash3`, `smooth`, `valueNoise`, and `smoothstep` implement a seeded 3D value-noise function used to generate organic-looking patch boundaries and edge wobble, seeded per-individual via `CoatSpec.seed`.
 
-`coatColorAt(coat, p, target)` computes the regional marking color at a given model-space position `p`, writing into the provided `target` THREE.Color (linear color space) and returning it. It switches on `coat.pattern`: 'collared' delegates to `collaredColorAt`; 'dutch' blends base/secondary based on rump/head/blaze regions; 'himalayan' blends in dark points near the nose; 'tricolor'/'tortoiseshell' use two independent noise fields to carve patches and optionally a third tertiary color; 'dalmatian' uses noise for sparse spots; default (self, agouti, roan, brindle) returns flat base color (their variation lives in strand settings instead).
+### Color computation
+`coatColorAt(coat, p, target)` is the main entry point: given a `CoatSpec` and a model-space position `p`, it writes the regional marking color into `target` (a `THREE.Color`, mutated in place and returned) based on `coat.pattern` (dutch, himalayan, tricolor/tortoiseshell, dalmatian, collared, or default/self/agouti/brindle/roan which just return base color).
 
-`collaredColorAt` is a detailed hand-crafted procedural pattern producing a black body with an orange shoulder collar, white nape patch, blaze, lip patch, and chest patch, each computed via distance-field-like expressions on wobbled (noise-perturbed) coordinates for organic-looking edges.
+Several private helper functions support specific patterns:
+- `collaredColorAt` computes the black/orange/white 'collared' pattern (collar band, nape patch, blaze, lip/chest markings, haunch orange) by combining several noise-wobbled geometric distance fields.
+- `blazeAt` and `lipAndChestAt` compute white-hair fractions for the collared pattern's face stripe and chest/lip markings respectively, exposed collectively via `whiteHairsAt`.
+- `strayEdge` produces a soft edge-to-stray-hair falloff used by blaze/lip/chest markings.
 
-`strandSettings(coat)` returns a `StrandSettings` object (sheen, tipColor/tipStrength for ticking, mixColor/mixRatio for mixed-color strands) consumed by the fur shader, with pattern-specific overrides for agouti (tipStrength), roan/brindle (mixRatio), and collared (reduced sheen, mixColor set to base to avoid stray orange strands).
+### Strand-level variation
+`strandSettings(coat)` returns a `StrandSettings` object (sheen, tip color/strength, mix color/ratio) consumed by the fur shader for per-strand effects like ticking (agouti), mixed white hairs (roan), mixed dark hairs (brindle), and disables sheen/orange-mixing for the collared black coat.
+
+All color math operates in linear color space using `THREE.Color`/`THREE.Vector3`/`THREE.MathUtils`.
 
 ## Exports
 
-- **CoatPattern** (type) — `type CoatPattern = 'self'|'agouti'|'dutch'|'brindle'|'roan'|'himalayan'|'tricolor'|'tortoiseshell'|'dalmatian'|'collared'`: Union of supported coat pattern identifiers, matching furPattern values used elsewhere (pet store).
-- **CoatSpec** (type) — `interface CoatSpec { pattern, base, secondary, tertiary, ear, skin, lips?, lipPatch?, eye, earInner?, earFringe?, hindSkin?, whiskers?, furLength, furDroop, seed }`: Full specification of a coat's colors (as numeric hex), fur length/droop, and seed for per-individual patch variation; several fields are optional overrides.
-- **StrandSettings** (type) — `interface StrandSettings { sheen: number, tipColor: THREE.Color, tipStrength: number, mixColor: THREE.Color, mixRatio: number }`: Per-strand fur shader parameters controlling tip lightening/tinting and probability/color of entirely mixed-color strands.
-- **COAT_PRESETS** (constant) — `const COAT_PRESETS: Record<string, CoatSpec>`: Named preset coat specs (e.g. 'self-cream', 'agouti-golden', 'dutch-chocolate', 'tricolor', 'tricolor-black', 'himalayan', 'roan-gray', 'teddy-brindle') with tuned colors and seeds.
-- **coatColorAt** (function) — `function coatColorAt(coat: CoatSpec, p: THREE.Vector3, target: THREE.Color): THREE.Color`: Computes the regional marking color at model-space point p for the given coat, writing the result into target and returning it; behavior depends on coat.pattern.
-- **strandSettings** (function) — `function strandSettings(coat: CoatSpec): StrandSettings`: Derives per-strand fur shader variation (sheen, tip ticking, mixed-strand ratio/color) from a coat spec's pattern.
+- **CoatPattern** (type) — `type CoatPattern = 'self'|'agouti'|'dutch'|'brindle'|'roan'|'himalayan'|'tricolor'|'tortoiseshell'|'dalmatian'|'collared'`: Union of supported coat pattern identifiers, matching furPattern values used by the pet store.
+- **CoatSpec** (type) — `interface CoatSpec { pattern, base, secondary, tertiary, ear, skin, lips?, lipPatch?, eye, earInner?, earFringe?, hindSkin?, whiskers?, furLength, furDroop, seed }`: Full description of a coat: pattern type, color numbers (hex) for body/markings/features, fur length/droop, and a seed for per-individual variation.
+- **StrandSettings** (type) — `interface StrandSettings { sheen, tipColor: THREE.Color, tipStrength, mixColor: THREE.Color, mixRatio }`: Per-strand fur shader parameters: tip lightening/tinting and fraction/color of strands mixed in wholesale.
+- **COAT_PRESETS** (constant) — `Record<string, CoatSpec>`: Named preset coats (self-cream, agouti-golden, dutch-chocolate, tricolor, tricolor-black, himalayan, roan-gray, teddy-brindle) with concrete color/seed values used by the game.
+- **coatColorAt** (function) — `function coatColorAt(coat: CoatSpec, p: THREE.Vector3, target: THREE.Color): THREE.Color`: Computes the regional marking color at model-space point p for the given coat, writing into and returning target; dispatches per pattern type.
+- **whiteHairsAt** (function) — `function whiteHairsAt(coat: CoatSpec, p: THREE.Vector3): number`: Returns the fraction (0-1) of white hairs at point p for the 'collared' pattern's face blaze/lip/chest markings; 0 for other patterns or points behind z=0.7.
+- **strandSettings** (function) — `function strandSettings(coat: CoatSpec): StrandSettings`: Derives per-strand fur shader settings (sheen, tip tint/strength, mix color/ratio) from a coat's pattern, used for ticking/roan/brindle/collared effects.
 
 ## Internal dependencies
 
@@ -36,7 +45,7 @@ Internally implements a small seeded 3D value-noise generator (`hash3`, `smooth`
 
 ## Notes
 
-- coatColorAt mutates and returns the passed-in `target` THREE.Color rather than allocating a new one each call — callers must not assume purity/no side effects on target.
-- Patterns 'self', 'agouti', 'roan', 'brindle' produce a flat base color from coatColorAt; their visual variation comes entirely from strandSettings, so the two functions must be used together to render these patterns correctly.
-- collaredColorAt contains many magic-number geometric constants tuned to the specific guinea pig mesh's model space (p.x/p.y/p.z ranges) — changing the base mesh geometry would likely break these markings.
-- valueNoise/hash3 use fixed large prime multipliers for a pseudo-random seeded 3D value noise; seed values from CoatSpec.seed drive patch variation and offsets (e.g. +11, +2.0) to decorrelate secondary noise fields within tricolor/tortoiseshell.
+- coatColorAt mutates and returns the passed-in `target` THREE.Color rather than allocating a new one; callers must treat it as an out-parameter.
+- Pattern functions rely on specific model-space coordinate conventions (e.g. p.z ranges for nose/forehead/rump, p.y for face height) that are tightly coupled to the specific guinea pig mesh geometry and will break if the model's proportions change.
+- valueNoise/hash3 use seeded integer hashing so coat.seed must be stable per individual to keep patch patterns consistent across frames/renders.
+- collaredColorAt and blazeAt/lipAndChestAt encode many magic-number geometric thresholds tuned by eye for the collared coat; not derived from any parametrized spec fields beyond base/secondary/tertiary/seed.

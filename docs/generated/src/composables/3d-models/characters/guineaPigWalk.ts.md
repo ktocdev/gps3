@@ -1,28 +1,34 @@
 ---
 source: src/composables/3d-models/characters/guineaPigWalk.ts
-source_hash: 644dad8256fd22aae0a0438b138cba77d504ac3c794705bf697acf0bdf5ba638
+source_hash: f6a55e5789cd85e0e14aadfda9b5975b516b6f6a65a601f9bf97eaaebd972870
 doc_class: generated-reference
 generated_by: anthropic/claude-sonnet-5
 ---
 
-# Guinea Pig Walk Cycle
+# guineaPigWalk.ts — procedural walk/run cycle for v2 guinea pig
 
 `src/composables/3d-models/characters/guineaPigWalk.ts`
 
-> Implements a speed-driven procedural walk/trot animation for the v2 guinea pig 3D model, moving feet, legs, and body to simulate locomotion without relying on pre-baked animation clips.
+> Implements a speed-driven procedural leg and body animation system for the v2 guinea pig model, producing realistic walking and running gaits (including occasional hind-leg pushes and a blend into a trotting run) without relying on keyframe animation clips.
 
-Exposes `createWalkCycle(legs, body)` which captures each leg's rest pose (foot position, ankle offset in foot-local space, and hip-to-ankle length) and returns a `cycle` object with mutable `speed`, `amount`, `phase` state and an `update(delta, targetSpeed)` method.
+Exports `createWalkCycle(legs, body)` which captures rest pose data for each leg (foot position, ankle offset in foot-local space, hip-to-ankle length) and returns a `cycle` object with mutable `speed`, `amount`, `run`, `phase` fields and an `update(delta, targetSpeed)` method.
 
-`update` eases `cycle.speed` toward `targetSpeed` using a capped acceleration (`ACCELERATION`), and eases `cycle.amount` (0=standing,1=walking) with an exponential smoothing factor, snapping to 0 when stopped. It computes a `trot` blend factor via `smoothstep` between 0.8 and `TROT_SPEED` (4 units/s), then derives `stride` length and `duty` cycle (fraction of cycle a foot is grounded) by lerping between walk and trot values. `cycle.phase` advances based on speed, duty, and stride so a foot's time-on-ground corresponds to actual ground distance covered (foot doesn't slide).
-
-Body motion: a small vertical bounce (2x per phase cycle) and side-to-side roll/yaw (`rotation.z`/`rotation.y`) scaled by `cycle.amount` and `trot`, simulating a waddle, applied via `body.position.y`/`rotation` then `body.updateMatrix()`.
-
-Per-leg: each leg has a phase offset (`lag`) based on whether it's a front leg and which side it's on, producing the hind-then-front-same-side gait at low speed that blends toward diagonal-pairs trot at higher speed. Within the grounded phase, the foot slides backward (`z`) and the heel pitches up near liftoff; within the swing phase, the foot arcs forward with a sine-based `lift` and pitches down then levels before touchdown. Foot lift also accounts for toe pitch (`toeReach`) so the toe tip touches the ground rather than the foot's own origin. Finally, the leg mesh is repositioned/rescaled/rotated so it spans from the animated hip (transformed by body matrix) to the computed ankle position, keeping the leg segment visually connecting hip to ankle regardless of stretch.
+On each `update` call:
+- `pace` eases toward `targetSpeed` using `ACCELERATION`; `cycle.amount` eases between 0 (standing) and 1 (moving); `cycle.run` blends via `smoothstep` over `RUN_BLEND` to decide walk vs run character.
+- `updatePush` (closure state: `pushSide`, `pushPhase`, `pushTimer`, `previousPhase`) randomly triggers an occasional strong hind-leg 'push' burst (timed via `PUSH.every`), producing a push strength curve via `smoothstep` over `PUSH.build`/`PUSH.fade`, gated off during fast running.
+- `glide` decays the push's speed boost (`PUSH.glide`, `PUSH.drag`) across subsequent strides.
+- `cycle.speed` is computed from `pace`, a sinusoidal walking `surge`, and the push/glide speed contribution.
+- Stride `reach` and `duty` (fraction of cycle a foot is down) interpolate between `WALK` constants and run values based on `trot` (smoothstep over pace vs `TROT_SPEED`).
+- `cycle.phase` advances by `speed/reach*delta`, mod 1, driving a ground-speed-coupled animation clock (not time-based).
+- Body position/rotation/scale (bob, sway, tilt, stretch) are set from `amount`, `run`, `push`, and `phase`-derived sinusoids, with `body.updateMatrix()` called to keep hip computations in sync.
+- Per-leg: computes phase-lagged timing (`lag` differs for front/back and left/right sides), determines `down` state and position `step.z` by either placing, tracking ground movement while planted, or interpolating via smoothstep while swinging. Foot lift height and pitch (toe-peel angle) are computed, with extra lift compensation (`Math.sin(pitch) * leg.toeReach`) so rotated feet don't clip the floor. Finally leg mesh is re-oriented/stretched between hip (in body space via `body.matrix`) and ankle (via foot position/rotation), using quaternion alignment to the UP axis and uniform Y-scaling.
 
 ## Exports
 
-- **WalkLeg** (type) — `interface WalkLeg { mesh: THREE.Object3D; foot: THREE.Object3D; hip: THREE.Vector3; ankle: THREE.Vector3; front: boolean; side: number; toeReach: number }`: Describes one leg's rig references and geometry needed to drive the walk cycle: the stretchable leg mesh, the foot object, hip position in body space, rest ankle position, whether it's a front leg, side sign (1=left,-1=right), and toe reach distance used for ground contact correction.
-- **createWalkCycle** (function) — `function createWalkCycle(legs: WalkLeg[], body: THREE.Object3D): { speed: number; amount: number; phase: number; update(delta: number, targetSpeed: number): void }`: Factory that captures each leg's rest pose relative to body/foot space and returns a mutable cycle object exposing current speed, walk amount, phase, and an update function to advance the animation given a frame delta and desired ground speed.
+- **WalkLeg** (type) — `interface WalkLeg { mesh: THREE.Object3D; foot: THREE.Object3D; hip: THREE.Vector3; ankle: THREE.Vector3; front: boolean; side: number; toeReach: number }`: Per-leg data needed to drive the walk cycle: the stretchable leg mesh, foot object, hip/ankle positions in body/foot space, whether it's a front leg, side sign (1=left,-1=right), and toe reach distance used for floor-contact correction.
+- **WALK_SPEED** (constant) — `const WALK_SPEED = 0.8`: Suggested comfortable walking ground speed in model units/second, for callers to pass as targetSpeed.
+- **RUN_SPEED** (constant) — `const RUN_SPEED = 2.4`: Suggested comfortable running ground speed in model units/second.
+- **createWalkCycle** (function) — `function createWalkCycle(legs: WalkLeg[], body: THREE.Object3D): { speed: number; amount: number; run: number; phase: number; update(delta: number, targetSpeed: number): void }`: Factory that captures leg rest poses and returns a mutable cycle/state object with an update(delta, targetSpeed) method that advances the gait simulation each frame, mutating leg mesh transforms and the body object's position/rotation/scale in place.
 
 ## Internal dependencies
 
@@ -30,7 +36,8 @@ Per-leg: each leg has a phase offset (`lag`) based on whether it's a front leg a
 
 ## Notes
 
-- Relies on mutation: `update` directly mutates `leg.foot.position/rotation`, `leg.mesh.position/scale/quaternion`, and `body.position/rotation`, and calls `body.updateMatrix()` — callers must not overwrite these afterward and must call update every frame before rendering.
-- Assumes `body.matrix` reflects the latest transform at the time `update` computes `hip` (relies on `body.updateMatrix()` called earlier in the same function, before per-leg loop).
-- Leg scaling (`leg.mesh.scale.y`) assumes the mesh's local Y originally spans the rest hip-to-ankle `length`; distorted meshes not authored this way would scale incorrectly.
-- Gait timing (lag offsets, duty cycle, stride) encodes specific animal gait logic (lateral sequence walk to diagonal trot) tuned via magic constants; changing TROT_SPEED or the lerp ranges will alter gait character significantly.
+- update() has side effects: it directly mutates `body.position/rotation/scale` and calls `body.updateMatrix()`, and mutates each `leg.mesh`/`leg.foot` transforms — callers must not also animate these objects independently.
+- Animation phase advances based on `cycle.speed / reach * delta`, not wall-clock time alone, so pausing movement (target speed 0) does not fully stop phase advance until `pace` decays to ~0.
+- Internal step state (`steps` array, `rest` array, `pushSide/pushPhase/pushTimer/glide/previousPhase`) is captured in closure and only reset implicitly via `step.placed`/`amount===0` checks — calling `update` with discontinuous large delta or re-creating legs mid-animation could produce pops.
+- `PUSH` behavior only triggers when `cycle.run < 0.5` (i.e., walking, not running), and is a per-closure random timer so each call to createWalkCycle gets independent push timing.
+- toeReach correction assumes foot rotation is purely around X (pitch) when computing `Math.sin(pitch) * leg.toeReach` lift.

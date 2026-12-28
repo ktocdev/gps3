@@ -1,6 +1,6 @@
 ---
 source: src/composables/3d/viewer/useModelViewer.ts
-source_hash: 6a5b7c116795e92254f15f7a06b10c34257c2190565c35d4e4c57d58e0910e94
+source_hash: 46980d2b49b044e132826af147f5d87ddf9c9373f79d3ce6f084fc4a70f14239
 doc_class: generated-reference
 generated_by: anthropic/claude-sonnet-5
 ---
@@ -9,38 +9,33 @@ generated_by: anthropic/claude-sonnet-5
 
 `src/composables/3d/viewer/useModelViewer.ts`
 
-> Encapsulates the entire Three.js scene engine behind the 3D model viewer page — scene/camera setup, orbit controls, view presets, model loading/display toggles, a scrolling walking floor, contact shadows, snapshot export, and URL-shareable view state — kept UI-agnostic so a Vue component can bind to its reactive settings and call its actions.
+> Provides the UI-agnostic engine for the 3D model viewer: builds and manages the Three.js scene, orbit camera, view presets, display toggles, walking floor animation, and snapshot export, exposing a reactive settings object and action functions for a Vue component to bind to.
 
-`useModelViewer(canvasRef)` returns a reactive `settings` object (camera angles, distance, fov, model id, focus target, quality, background, display toggles, animation/walk/turntable flags) plus refs (`focusOptions`, `currentModel`, `canWalk`, `canLookUp`) and action functions (`init`, `dispose`, `loadModel`, `setView`, `setFov`, `frame`, `resetView`, `saveSnapshot`, `getViewState`).
+The composable `useModelViewer(canvasRef)` owns all mutable Three.js state (scene, camera, controls, pipeline, lighting, model, ground, grid, pebbles, axes, bounds, contact shadow) as module-scoped closures, and exposes a `reactive` `ViewerSettings` object (camera angles/distance/fov, quality, background, display toggles, animation/gait/turntable settings) plus refs for `focusOptions`, `currentModel`, `canWalk`, `canLookUp`.
 
-`init(initial)` builds the THREE.Scene, PerspectiveCamera, a RenderPipeline (via `createRenderPipeline`), a LightingRig, ground/grid/pebbles/axes helpers, OrbitControls, a ResizeObserver, loads the initial model, applies any initial `ViewState` from the URL, exposes a dev-only `window.__modelViewer` handle, and starts the `animate` RAF loop. `dispose()` tears everything down and disposes GPU resources.
+Camera math: `resolveFocus()` picks either a named focus point on the model or its bounding box/sphere; `fitDistance`/`fitBoxDistance` compute camera distance to frame the target (box-fit is tighter, accounting for azimuth/elevation/fov/aspect); `applyOrbit()` positions the camera from azimuth/elevation/distance settings; `syncFromCamera()` reads mouse-orbited camera position back into settings, guarded by `syncingFromCamera` to avoid feedback loops with the sync `watch`ers. `frame()` re-aims and fits on focus/model change, tracked via `framedFocus` to avoid redundant refits.
 
-Camera math: angles are degrees around a focus target relative to model's +Z front; `applyOrbit` converts azimuth/elevation/distance into camera position; `syncFromCamera` reads mouse-orbited camera state back into settings (guarded by `syncingFromCamera` to avoid feedback loops, since camera-related watchers use `flush: 'sync'`). `frame()`/`resolveFocus()` compute a target+radius (or bounding box) from named focus points on the model or its whole bounding box, fitting distance via `fitDistance` (sphere) or the tighter `fitBoxDistance` (box corners vs. camera's screen axes) — box fit used when no named focus point.
+`loadModel(id, opts)` disposes the old model, instantiates the new one via its `ModelDefinition.factory()`, sets focus options, and calls `presentModel()`; models with async-loaded geometry resolve a `userData.ready` promise and re-present once loaded. `presentModel()` applies display settings (fur/wireframe visibility), helpers (ground/grid/axes/shadows), bounds box, contact shadow, and either keeps or refits the view.
 
-Model loading: `loadModel(id, {keepView})` finds the model via `findModel`, disposes the prior model's geometries/materials, instantiates the new one, derives `focusOptions`/`canWalk`/`canLookUp` from its `userData`, then calls `presentModel` immediately and again once `userData.ready` resolves (for async-loading models), guarding against stale swaps via identity check.
+Walking floor: `scrollFloor(distance)` accumulates `walked` and repositions the grid and an `InstancedMesh` of pebbles to simulate the ground scrolling under a walking/running model, driven each frame by `model.userData.travelSpeed`.
 
-Display/helpers: `applyModelDisplay` toggles fur visibility and wireframe; `applyHelpers` toggles ground/grid/axes/shadows visibility including model-embedded contact-shadow meshes; `updateBounds` adds/removes a Box3Helper; `updateContactShadow` builds a soft blob shadow sized from shadow-casting meshes via `createContactShadows`; `applyBackground` swaps scene.background between sky/solid colors.
+`init(initial)` builds the scene (ground, grid, pebbles, contact layer, axes, OrbitControls), sets up a `ResizeObserver`, applies an initial view from URL-restored `ViewState`, exposes a dev-only `window.__modelViewer` debug handle, and starts `animate()` (rAF loop driving model update/animate callbacks, floor scrolling, turntable auto-rotate, and rendering). `dispose()` tears everything down (cancels rAF, disconnects observer, disposes geometries/materials/controls/pipeline/lighting).
 
-Walking floor: `createPebbles` builds an InstancedMesh of pebbles with randomized per-instance scroll data; `scrollFloor(distance)` accumulates `walked` and repositions grid/pebbles to simulate forward motion.
-
-`animate(time)` drives per-frame model animation (`userData.update` or `currentModel.animate`), walk/turntable/holdPose/lookUp flags, scrolls the floor, updates OrbitControls, and renders via the pipeline.
-
-Watchers wire settings changes back into the scene (camera sync-flush watchers, focus-change re-framing guarded by `framedFocus`, quality/background/helpers/display/bounds watchers).
-
-URL state: `getViewState`, `viewStateToQuery`, `queryToViewState` convert the shareable subset of settings (`ViewState`) to/from short query-string keys, with clamping/validation on parse.
+A set of `watch`ers (some `flush: 'sync'`) push settings changes into the scene: camera angle/distance/fov, focus, quality, background, display helpers, bounds. `viewStateToQuery`/`queryToViewState` convert the shareable `ViewState` subset to/from short URL query params.
 
 ## Exports
 
-- **useModelViewer** (function) — `useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>): { settings, focusOptions, currentModel, canWalk, canLookUp, init, dispose, loadModel, setView, setFov, frame, resetView, saveSnapshot, getViewState }`: Main composable factory creating the viewer engine instance bound to a canvas ref.
-- **ViewPresetId** (type) — `'front'|'three-quarter'|'left'|'right'|'back'|'three-quarter-back'|'top'|'under'`: Identifiers for the fixed camera view presets.
-- **ViewPreset** (type) — `interface { id, label, azimuth, elevation, key }`: Describes a selectable camera preset with keyboard shortcut.
-- **VIEW_PRESETS** (constant) — `ViewPreset[]`: The 8 built-in camera angle presets (front, ¾ front, left, right, back, ¾ back, top, under).
+- **useModelViewer** (function) — `useModelViewer(canvasRef: Ref<HTMLCanvasElement | null>): { settings, focusOptions, currentModel, canWalk, canLookUp, init, dispose, loadModel, setView, setFov, frame, resetView, saveSnapshot, getViewState }`: Main composable factory; creates and manages the full 3D viewer engine and returns reactive state plus action/lifecycle functions.
+- **VIEW_PRESETS** (constant) — `ViewPreset[]`: Fixed list of named camera angle presets (front, three-quarter, left, right, back, three-quarter-back, top, under) each with azimuth, elevation and a keyboard shortcut key.
+- **WHOLE_MODEL_FOCUS** (constant) — `'model'`: Sentinel focus value meaning 'frame the whole model' rather than a named focus point.
+- **ViewPresetId** (type) — `'front' | 'three-quarter' | 'left' | 'right' | 'back' | 'three-quarter-back' | 'top' | 'under'`: Identifier union for the view presets.
+- **ViewPreset** (type) — `interface { id, label, azimuth, elevation, key }`: Shape of a camera view preset entry.
 - **ViewerBackground** (type) — `'sky' | 'light' | 'dark'`: Background mode options for the scene.
-- **ViewState** (type) — `interface { model, focus, azimuth, elevation, distance, fov }`: Serializable subset of viewer settings shareable via URL.
-- **ViewerSettings** (type) — `interface extends ViewState { quality, background, showGround, showGrid, showAxes, showBounds, wireframe, showFur, shadows, animate, holdPose, lookUp, walking, walkSpeed, turntable, turntableSpeed }`: Full reactive settings shape driving the viewer, superset of ViewState.
-- **WHOLE_MODEL_FOCUS** (constant) — `string = 'model'`: Sentinel focus value meaning 'frame the whole model' rather than a named focus point.
-- **viewStateToQuery** (function) — `viewStateToQuery(state: ViewState): Record<string, string>`: Serializes a ViewState into short URL query-string key/value pairs (omits focus when default).
-- **queryToViewState** (function) — `queryToViewState(query: Record<string, unknown>): Partial<ViewState>`: Parses URL query params back into a partial ViewState, clamping elevation/fov and validating numbers.
+- **ViewState** (type) — `interface { model, focus, azimuth, elevation, distance, fov }`: Serializable subset of the viewer settings suitable for URL sharing.
+- **ViewerGait** (type) — `'stand' | 'walk' | 'run'`: Gait options for models that support walking animation.
+- **ViewerSettings** (type) — `interface extends ViewState { quality, background, showGround, showGrid, showAxes, showBounds, wireframe, showFur, shadows, animate, holdPose, lookUp, gait, walkSpeed, runSpeed, turntable, turntableSpeed }`: Full reactive settings object shape driving the viewer, including display toggles and animation parameters.
+- **viewStateToQuery** (function) — `viewStateToQuery(state: ViewState): Record<string, string>`: Converts a ViewState into short URL query-string key/value pairs (omits focus when it equals WHOLE_MODEL_FOCUS).
+- **queryToViewState** (function) — `queryToViewState(query: Record<string, unknown>): Partial<ViewState>`: Parses URL query params back into a partial ViewState, clamping elevation/fov and validating numeric/string fields.
 
 ## Internal dependencies
 
@@ -49,16 +44,17 @@ URL state: `getViewState`, `viewStateToQuery`, `queryToViewState` convert the sh
 - `../rendering/contactShadows`
 - `../rendering/renderQuality`
 - `./modelRegistry`
+- `../../3d-models/characters/guineaPigWalk`
 - `three`
 - `three/examples/jsm/controls/OrbitControls.js`
 - `vue`
 
 ## Notes
 
-- Camera-related watchers (`azimuth/elevation/distance`, `fov`) use `flush: 'sync'` and are gated by the `syncingFromCamera` flag to prevent feedback loops with `syncFromCamera`; breaking this pairing causes camera jitter.
-- `framedFocus` tracks the last focus actually framed so that focus changes already handled during model load/URL restore aren't redundantly re-framed by the `settings.focus` watcher.
-- `keepInitialView` is a one-shot flag set when the URL supplies an explicit distance, so the async-loaded model's 'ready' presentation doesn't override the user-specified camera framing.
-- Model disposal (`disposeObject`) must run before replacing `model` to avoid leaking GPU geometries/materials/textures; it also disposes `customDepthMaterial` and a model-specific `userData.aoMaterial`.
-- Contact shadow sizing in `updateContactShadow` only considers shadow-casting, visible meshes and bails out if the model's lowest point is above y=0.35, assuming it isn't grounded.
-- Dev-only `window.__modelViewer` debug handle is only installed when `import.meta.env.DEV` is true.
-- `animate` reads optional per-model `userData.update`, `userData.holdPose`, `userData.lookUp`, `userData.walkSpeed`, and `userData.travelSpeed` conventions that model factories must implement to support walking/animation/lookUp features.
+- Relies on module-level (closure) mutable Three.js objects rather than refs, so only one viewer instance per call makes sense; `dispose()` must be called to avoid leaking renderer/geometry resources.
+- `syncingFromCamera` flag guards against feedback loops between camera-orbit mouse input and the settings watchers; camera-related watchers use `flush: 'sync'` deliberately and must stay synchronous for this guard to work.
+- `framedFocus` and `keepInitialView` track whether a focus change already went through `frame()` so URL-restored views and model loads aren't re-framed unexpectedly.
+- Model definitions can load asynchronously via `userData.ready`; if the model is swapped again before that resolves, the stale loading model is disposed instead of presented.
+- Box-based camera fitting (`fitBoxDistance`) depends on current azimuth/elevation/fov/aspect at call time, so it must be recomputed whenever those change, not cached.
+- `saveSnapshot` calls `pipeline.render()` synchronously right before reading the canvas to ensure the framebuffer isn't cleared first.
+- Dev-only `window.__modelViewer` debug handle is attached only when `import.meta.env.DEV` is true.

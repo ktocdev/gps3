@@ -1418,10 +1418,10 @@
       "indexed_doc_hash": "3ed8e73b4a0899bddbce57ee312da00271cb22ec7a46845bfb0870f8e87030ab"
     },
     "src/components/model-viewer/ModelViewer.vue": {
-      "hash": "c369b33be0efa02d30029385bafd40a11dd4f21695459269a45494fd74255be5",
+      "hash": "f014250a7707e0f3be54f6009ad8cb5860a798c49c21a19bf6a0ab7ced75fc3a",
       "doc_class": "source",
       "doc": "docs/generated/src/components/model-viewer/ModelViewer.vue.md",
-      "generated_hash": "c369b33be0efa02d30029385bafd40a11dd4f21695459269a45494fd74255be5"
+      "generated_hash": "f014250a7707e0f3be54f6009ad8cb5860a798c49c21a19bf6a0ab7ced75fc3a"
     },
     "src/composables/3d-models/bedding/beds.ts": {
       "hash": "58ab6d184ce7ba2e0da607ab7b95af0f6e2e36c0bdea3649e7b81b69fb2d00cd",
@@ -1438,16 +1438,16 @@
       "generated_hash": "0be7d3019c3f2bfb17625deeccbabc219826e822bd9010da0c27a04172b1d06b"
     },
     "src/composables/3d-models/characters/guineaPigCoats.ts": {
-      "hash": "3684537620624a19eb4e259c3e2d4b985fc24785a5717bc2dea2528c92d73ebe",
+      "hash": "10d03ceca85ac083a4ce62e35bb9638956fe6d5a866a1cf2b109db325e6f017b",
       "doc_class": "source",
       "doc": "docs/generated/src/composables/3d-models/characters/guineaPigCoats.ts.md",
-      "generated_hash": "3684537620624a19eb4e259c3e2d4b985fc24785a5717bc2dea2528c92d73ebe"
+      "generated_hash": "10d03ceca85ac083a4ce62e35bb9638956fe6d5a866a1cf2b109db325e6f017b"
     },
     "src/composables/3d-models/characters/guineaPigEar.ts": {
-      "hash": "258c9a8d18d6c8996d937466fd20589a30b0ba26bdca64324c8d50d13f464ae8",
+      "hash": "f9b6240cf80d71729f77ed542b890536775020f67cf04008ab414aeb23cf2d27",
       "doc_class": "source",
       "doc": "docs/generated/src/composables/3d-models/characters/guineaPigEar.ts.md",
-      "generated_hash": "258c9a8d18d6c8996d937466fd20589a30b0ba26bdca64324c8d50d13f464ae8"
+      "generated_hash": "f9b6240cf80d71729f77ed542b890536775020f67cf04008ab414aeb23cf2d27"
     },
     "src/composables/3d-models/characters/guineaPigSculpt.ts": {
       "hash": "fa9e30b31ef3298b4dbee345e34b1f241477c9a85005b59e36e2fe709cc44da3",
@@ -1456,22 +1456,22 @@
       "generated_hash": "fa9e30b31ef3298b4dbee345e34b1f241477c9a85005b59e36e2fe709cc44da3"
     },
     "src/composables/3d-models/characters/guineaPigV2.ts": {
-      "hash": "51689d7a9178fe77995a7252c02a7cf3d98c6128126fbe942ddc93709ab137b6",
+      "hash": "7daf5a73f5f8b791d06e89977cc31e8daeecab60979e2264f58b9737bdff9be0",
       "doc_class": "source",
       "doc": "docs/generated/src/composables/3d-models/characters/guineaPigV2.ts.md",
-      "generated_hash": "51689d7a9178fe77995a7252c02a7cf3d98c6128126fbe942ddc93709ab137b6"
+      "generated_hash": "7daf5a73f5f8b791d06e89977cc31e8daeecab60979e2264f58b9737bdff9be0"
     },
     "src/composables/3d-models/characters/guineaPigWalk.ts": {
-      "hash": "644dad8256fd22aae0a0438b138cba77d504ac3c794705bf697acf0bdf5ba638",
+      "hash": "f6a55e5789cd85e0e14aadfda9b5975b516b6f6a65a601f9bf97eaaebd972870",
       "doc_class": "source",
       "doc": "docs/generated/src/composables/3d-models/characters/guineaPigWalk.ts.md",
-      "generated_hash": "644dad8256fd22aae0a0438b138cba77d504ac3c794705bf697acf0bdf5ba638"
+      "generated_hash": "f6a55e5789cd85e0e14aadfda9b5975b516b6f6a65a601f9bf97eaaebd972870"
     },
     "src/composables/3d-models/characters/shellFur.ts": {
-      "hash": "aa85da7c5f7a966c526c7df1b8c23b352088f7881afda46d40eacf9b608ea713",
+      "hash": "9866d9fc401c7deaa71413618c16c94c42acb66125f57f9d4ad6aab1001e0585",
       "doc_class": "source",
       "doc": "docs/generated/src/composables/3d-models/characters/shellFur.ts.md",
-      "generated_hash": "aa85da7c5f7a966c526c7df1b8c23b352088f7881afda46d40eacf9b608ea713"
+      "generated_hash": "9866d9fc401c7deaa71413618c16c94c42acb66125f57f9d4ad6aab1001e0585"
     },
     "src/composables/3d-models/containers/bowls.ts": {
       "hash": "1a27e9183313a8df49f0c9f3543d4a319d986c2812190b5164e557a6dd0def2a",
@@ -1736,10 +1736,10 @@
       "generated_hash": "05ba3910011a38d0de684166751e5da5fc0ae2b40b7dfa6a545cc2015b94a931"
     },
     "src/composables/3d/viewer/useModelViewer.ts": {
-      "hash": "6a5b7c116795e92254f15f7a06b10c34257c2190565c35d4e4c57d58e0910e94",
+      "hash": "46980d2b49b044e132826af147f5d87ddf9c9373f79d3ce6f084fc4a70f14239",
       "doc_class": "source",
       "doc": "docs/generated/src/composables/3d/viewer/useModelViewer.ts.md",
-      "generated_hash": "6a5b7c116795e92254f15f7a06b10c34257c2190565c35d4e4c57d58e0910e94"
+      "generated_hash": "46980d2b49b044e132826af147f5d87ddf9c9373f79d3ce6f084fc4a70f14239"
     },
     "src/composables/game/useGuineaPigBehavior.ts": {
       "hash": "1c1b9fccba814b2bd78497e7db59ec4fb920a68d23dcdba5354439480b81232e",
