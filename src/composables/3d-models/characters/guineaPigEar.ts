@@ -11,8 +11,12 @@ import { createFurMaterial, createHeadBendUniforms } from './shellFur'
  * visible join. Further down that fur thins out to fine short hairs over
  * brownish-pink skin, and the lower edge is bare.
  *
- * Local space: origin at the point, +Y toward the hanging edge, +Z the face
- * turned away from the head.
+ * The flap folds in along a soft crease running down from the point, cupping
+ * its face like a shallow scoop. The front corner is round and curls in the
+ * most; the back corner is more pointed.
+ *
+ * Local space: origin at the point, +X toward the front corner, +Y toward the
+ * hanging edge, +Z the face turned away from the head.
  */
 
 const HALF_WIDTH = 0.33
@@ -20,8 +24,10 @@ const LENGTH = 0.52
 const THICKNESS = 0.022
 /** Where along the ear (0 = point, 1 = lower edge) it is widest */
 const WIDEST = 0.7
-/** Exponent of the lower edge's curve: 0.5 is an ellipse, higher is more pointed */
-const LOWER_ROUNDNESS = 0.55
+/** Exponent of the lower edge's curve toward each corner: 0.5 is an ellipse, higher is more pointed */
+const LOWER_ROUNDNESS = { front: 0.5, back: 0.72 }
+/** How steeply each side folds in from the crease (radians), and how soft the crease is */
+const FOLD = { front: 0.62, back: 0.3, softness: 0.12 }
 const FUR_SHELLS = 22
 
 const { smoothstep, lerp } = THREE.MathUtils
@@ -31,15 +37,19 @@ function smoothTriangle(t: number): number {
   return 0.75 * t ** 0.9 + 0.25 * Math.sin(t * Math.PI / 2)
 }
 
-/** Half width of the outline along the ear */
-function outline(v: number): number {
+function roundness(x: number): number {
+  return lerp(LOWER_ROUNDNESS.back, LOWER_ROUNDNESS.front, smoothstep(x, -0.3, 0.3))
+}
+
+/** Half width of the outline along the ear, on the side of u (-1 back to 1 front) */
+function outline(v: number, u: number): number {
   if (v < WIDEST) return HALF_WIDTH * smoothTriangle(v / WIDEST)
-  return HALF_WIDTH * Math.max(0, 1 - ((v - WIDEST) / (1 - WIDEST)) ** 2) ** LOWER_ROUNDNESS
+  return HALF_WIDTH * Math.max(0, 1 - ((v - WIDEST) / (1 - WIDEST)) ** 2) ** roundness(u)
 }
 
 /** Where the lower edge lies at a given distance across (-1 to 1): outline() solved for v */
 function lowerEdge(across: number): number {
-  return WIDEST + (1 - WIDEST) * Math.sqrt(Math.max(0, 1 - Math.abs(across) ** (1 / LOWER_ROUNDNESS)))
+  return WIDEST + (1 - WIDEST) * Math.sqrt(Math.max(0, 1 - Math.abs(across) ** (1 / roundness(across))))
 }
 
 /**
@@ -87,11 +97,18 @@ export function createEarParts(coat: CoatSpec, rootColor: THREE.Color, withFur: 
     const v = (y + 1) / 2
     const u = THREE.MathUtils.clamp(position.getX(i) / Math.sqrt(Math.max(1e-6, 1 - y * y)), -1, 1)
     const face = position.getZ(i)
-    const x = u * outline(v)
+    const x = u * outline(v, u)
     const across = x / HALF_WIDTH // unlike u, this runs smoothly through the tips
-    // Drapes over: bowed outward down its length, sides curling back a little
-    const drape = 0.025 * Math.sin(v * Math.PI) - 0.07 * across * across * v
-    position.setXYZ(i, x, v * LENGTH, drape + face * THICKNESS)
+    // Drapes over: bowed outward down its length, the sides folded in around
+    // the crease. The fold fades in from the point, where the ear joins the head
+    const fold = lerp(FOLD.back, FOLD.front, smoothstep(across, -0.4, 0.4)) * smoothstep(v, 0, 0.45)
+    const fromCrease = Math.hypot(x, FOLD.softness) - FOLD.softness
+    position.setXYZ(
+      i,
+      x * lerp(1, Math.cos(fold), Math.min(1, Math.abs(across) * 1.5)),
+      v * LENGTH,
+      0.04 * Math.sin(v * Math.PI) + fromCrease * Math.tan(fold) + face * THICKNESS,
+    )
 
     // Fur is measured up from the lower edge, so it follows the edge's curve
     const aboveEdge = lowerEdge(across) - v
@@ -129,8 +146,8 @@ export function createEarParts(coat: CoatSpec, rootColor: THREE.Color, withFur: 
   return { geometry, skin, fur, furGeometry, furShells: FUR_SHELLS }
 }
 
-/** Meshes for one ear, to be placed by the caller */
-export function createEar(parts: EarParts): THREE.Group {
+/** Meshes for one ear, to be placed by the caller. Mirrored puts the front corner on -X, for the right ear */
+export function createEar(parts: EarParts, mirrored: boolean): THREE.Group {
   const ear = new THREE.Group()
   const mesh = new THREE.Mesh(parts.geometry, parts.skin)
   mesh.castShadow = true
@@ -144,5 +161,6 @@ export function createEar(parts: EarParts): THREE.Group {
     fur.userData.aoExclude = true
     ear.add(fur)
   }
+  if (mirrored) for (const part of ear.children) part.scale.x = -1
   return ear
 }
